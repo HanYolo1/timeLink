@@ -97,7 +97,7 @@
    at 18 fps and cost every cloth's solve that many times: about +11 ms of CPU a frame on a desktop CPU in Kokiri Forest at four.)
 
    Above a cap of 60 the same time is multiplied by a step under 1 too (Longshot's change to its later Rust code,
-   https://git.magicbean.dev/MagicBeanDev/Longshot/pulls/3242, by llun): every frame solves, by the frame's own time, so the
+   its pull request 3242, by llun): every frame solves, by the frame's own time, so the
    cloth moves every frame at the console's speed. Havok's cloth takes a time that changes from frame to frame: when its
    substep's length changes it rescales each particle's previous position, keeping its velocity.
 
