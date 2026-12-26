@@ -363,8 +363,26 @@ void image_compact_ignore(size_t i);
 /// the last one; then *freed_bytes and *freed_blocks say what went back to the driver in all
 bool image_compact_pass_end(uint64_t* freed_bytes, uint32_t* freed_blocks);
 void destroy_image(VkImage image, VmaAllocation allocation);
+/// (timelink) An image nothing can use again destroyed on the reaper's thread (vk_vma.cpp), with its views, a buffer and memory
+/// objects that go with it: a vmaDestroyImage is a kernel call of a millisecond and more on NVIDIA's Windows driver. Never while
+/// the textures' compaction has a pass open. RX_VK_REAPER=0: at once, here
+void destroy_image_later(VkImage image, VmaAllocation allocation, std::vector<VkImageView> views = {}, VkBuffer buffer = VK_NULL_HANDLE,
+                         VmaAllocation buffer_alloc = nullptr, std::vector<VkDeviceMemory> memory = {});
+size_t images_to_reap();    // (how many it has yet to: queued, and the frees in flight; 0 with RX_VK_REAPER=0)
+/// What the reaper's queue and its frees in flight hold, [0] in VRAM, [1] in system memory: the images' allocations, and the
+/// buffers that go with them
+void reaper_bytes(uint64_t images[2], uint64_t buffers[2]);
+/// (texture_frame, near the VRAM allowance) Queued entries with something in that ledger destroyed now, on this thread, until what
+/// they give back to the driver (their dedicated allocations) covers `want`; none while a compaction pass is open. Returns that:
+/// a share of a block freed gives the driver nothing back, so that is not counted
+uint64_t reap_now(uint64_t want, bool vram);
 /// What an allocation really takes (VkMemoryRequirements.size: padding, alignment, the driver's metadata), 0 for none
 uint64_t allocation_size(VmaAllocation allocation);
+/// A memory object of its own (VMA's dedicated memory), which its free gives back to the driver whole; false for a share of a
+/// block, whose free leaves the block with VMA, and for none
+bool allocation_dedicated(VmaAllocation allocation);
+/// Whether an allocation's memory is in a device-local heap (false for none)
+bool allocation_in_vram(VmaAllocation allocation);
 /// (dedicated: its own memory object, not a share of a 64 MB block: for the 16 to 32 MB ones that fit two to a block and leave
 /// the rest of it free; RX_VK_BLOCK_BUFFERS=1: as before)
 bool create_buffer(uint64_t size, VkBufferUsageFlags usage, bool host_visible, VkBuffer& buffer,
