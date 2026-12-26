@@ -1,6 +1,6 @@
 /* (timelink) The sound manager's job at 60 Hz, the physics solver's steps rounded up, a horse's jump blend, a moving
    floor's carry, a song playback's note flag once a note, the target of Link's driven body and a jump's takeoff, under a
-   Frame rate cap above 60, the cloth's time below 60 fps and its solves above 60: the lifted f_80435300, f_83373400,
+   Frame rate cap above 60, the cloth's time and its solves: the lifted f_80435300, f_83373400,
    f_838ceb80, f_838cfc10, f_82c59eb0, f_80159dc0, f_8015d490, f_838baa40, f_81b3aa48, f_81b47080, f_832b2af0, f_832b2dc0,
    f_804f5030 and f_80b97d10 call these
    (nx2/oot_patches.py; host/hos_main.c gives Link's body);
@@ -283,8 +283,17 @@ void hos_oot_drive_target(uint64_t controller, uint64_t body, uint64_t slot) {
     }
 }
 
-/* The time f_81b3aa48 loads from the cloth's step context, times the game's frame step below 60 fps (floats' bits). HOS_FPS_CLOTH=0
-   (or off, false, no): the game's, a 60th a frame */
+/* HOS_FPS_CLOTH_60=1 (by the switches' rule), read once: the cloth solved at most 60 times a second above a cap of 60, each
+   solve a 60th. Off (the default): every frame solved, by the frame's own time */
+static int cloth_60(void) {
+    static int on = -1;   /* (read by the game's threads) */
+    int v = __atomic_load_n(&on, __ATOMIC_RELAXED);
+    if (v < 0) v = env_on("HOS_FPS_CLOTH_60"), __atomic_store_n(&on, v, __ATOMIC_RELAXED);
+    return v;
+}
+
+/* The time f_81b3aa48 loads from the cloth's step context, times the game's frame step (floats' bits): below 60 fps, and above a
+   cap of 60 too unless HOS_FPS_CLOTH_60=1. HOS_FPS_CLOTH=0 (or off, false, no): the game's, a 60th a frame */
 uint32_t hos_oot_cloth_seconds(uint32_t seconds_bits, uint32_t step_bits) {
     static int on = -1;   /* (read by the game's threads) */
     int v = __atomic_load_n(&on, __ATOMIC_RELAXED);
@@ -293,7 +302,7 @@ uint32_t hos_oot_cloth_seconds(uint32_t seconds_bits, uint32_t step_bits) {
         v = !(e && *e && env_value_off(e));
         __atomic_store_n(&on, v, __ATOMIC_RELAXED);
     }
-    const uint32_t seconds = oot_cloth_seconds(seconds_bits, step_bits, v);
+    const uint32_t seconds = oot_cloth_seconds(seconds_bits, step_bits, v, timed() && !cloth_60());
     if (fps_log()) {
         static volatile LONG64 calls;
         const LONG64 n = InterlockedIncrement64(&calls);
@@ -311,10 +320,7 @@ static SRWLOCK cloth_lock = SRWLOCK_INIT;     /* (the solve jobs run on the game
 /* f_81b47080's head, the cloth's solve job: step_bits the game's frame step (the float f_83b6ea90 writes). 0: the job returns at
    once, the cloth held this frame. HOS_FPS_CLOTH_60=1 (by the switches' rule): at most 60 solves a second above a cap of 60 */
 int hos_oot_cloth_solve(uint32_t step_bits) {
-    static int on = -1;   /* (read by the game's threads) */
-    int v = __atomic_load_n(&on, __ATOMIC_RELAXED);
-    if (v < 0) v = env_on("HOS_FPS_CLOTH_60"), __atomic_store_n(&on, v, __ATOMIC_RELAXED);
-    const int t = timed();
+    const int v = cloth_60(), t = timed();
     if (!v || !t) return 1;   /* (off, or a cap of 60: every job solves, and no lock taken) */
     double clock = NAN;   /* (no clock: the gate stands aside) */
     const uint64_t probe = __atomic_load_n(&hos_step_probe, __ATOMIC_RELAXED);

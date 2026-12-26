@@ -132,7 +132,7 @@ def hos_solve(source):
     """host/oot_high_fps.c's hos_oot_cloth_solve and the gate's state before it, when there (the patched job calls it)"""
     if "int hos_oot_cloth_solve(" not in source:
         return ""
-    return between(source, "static OotClothGate cloth_gate", "int hos_oot_cloth_solve(") + block(source, "int hos_oot_cloth_solve(") + "\n"
+    return block(source, "static int cloth_60(") + "\n" + between(source, "static OotClothGate cloth_gate", "int hos_oot_cloth_solve(") + block(source, "int hos_oot_cloth_solve(") + "\n"
 
 
 def compiler():
