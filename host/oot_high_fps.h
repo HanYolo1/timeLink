@@ -93,20 +93,25 @@
    game's own rate either, so the console would step the cloth the same way when its frame-rate controller drops to 30, 20 or 15.
    While the game's frame step (the float f_83b6ea90 writes, 60 / its frame rate) is over 1, the context's time is multiplied by
    it (oot_cloth_seconds): the cloth keeps the clock with the same number of solves, each substep that much longer, and at 18 fps
-   the cap settles faster and flares less, much as at 60. Above 60 fps (a step under 1) the cloth still steps a 60th a frame and
-   runs fast; that is not changed here. (Substeps of a 60th's length instead, the count multiplied by the step, looked the same
+   the cap settles faster and flares less, much as at 60. (Substeps of a 60th's length instead, the count multiplied by the step, looked the same
    at 18 fps and cost every cloth's solve that many times: about +11 ms of CPU a frame on a desktop CPU in Kokiri Forest at four.)
 
-   Above 60 fps, with HOS_FPS_CLOTH_60=1 (off by default for now), the cloth is solved at most 60 times a second. Its solve runs
+   Above a cap of 60 the same time is multiplied by a step under 1 too (Longshot's change to its later Rust code,
+   https://git.magicbean.dev/MagicBeanDev/Longshot/pulls/3242, by llun): every frame solves, by the frame's own time, so the
+   cloth moves every frame at the console's speed. Havok's cloth takes a time that changes from frame to frame: when its
+   substep's length changes it rescales each particle's previous position, keeping its velocity.
+
+   HOS_FPS_CLOTH_60=1 (off by default) solves it at most 60 times a second instead, each solve a 60th: cheaper, but only the
+   solve is held while the skinning still runs, so hair and clothes jitter while Link moves. The solve runs
    as a job on the game's job workers (f_81b47080, under the job runner f_8016b620), once a frame for each cloth near the camera,
    and each solve steps a 60th: at 240 fps four solves where the console makes one, so the cloth ran four times too fast and cost
    four times the CPU. Near King Zora in Zora's Domain (his robe) that held the frame at about 55 fps under a cap of 240, the
-   main thread waiting for the workers (issue #1485: the solve 45.7 % of the workers' game code there, about 10.5 ms of CPU a
+   main thread waiting for the workers (Longshot's issue 1485: the solve 45.7 % of the workers' game code there, about 10.5 ms of CPU a
    frame, against 15 % and about 2 ms on the path below). On a frame whose step is under 1, the job solves only when the game
    clock (the double f_80706be0 adds each frame's step to, in 60ths: hos_step_probe + 0xd58) has crossed a whole 60th since the
    frame before (oot_cloth_gate); otherwise it returns at once with its own result, 0, before it saves anything, and the cloth
    keeps its last pose. Every job that sees one clock value makes the same choice, so the cloth of one frame solves or holds
-   together. A clock that went back (a load) solves and starts again. At a step of 1 or more (60 fps and below, #1384's case),
+   together. A clock that went back (a load) solves and starts again. At a step of 1 or more (60 fps and below),
    at a cap of 60 and for a step that is not a number, every frame solves, as the game has it. The solve job calls only the
    cloth's own code, timer scopes (nn::os::GetSystemTick), thread-local lookups and a scratch buffer of its own: no job is
    started or signalled from it and no memory the setup made is freed in it (read from the lift).
@@ -277,10 +282,12 @@ static inline void oot_drive_carry(OotDriveCarry *st, uint64_t body, uint32_t up
 }
 
 /* The cloth's time: seconds_bits (the step context's time, a float), step_bits (the game's frame step, a float), on (HOS_FPS_CLOTH:
-   0 the game's). A step of 1 or less (60 fps and above), or not a number, 0, below 0 or over 8, keeps the game's */
-static inline uint32_t oot_cloth_seconds(uint32_t seconds_bits, uint32_t step_bits, int on) {
+   0 the game's), fine (a cap above 60 and every frame solved: a step under 1 counts too). A step of 1, or not a number, 0,
+   below 0 or over 8, keeps the game's */
+static inline uint32_t oot_cloth_seconds(uint32_t seconds_bits, uint32_t step_bits, int on, int fine) {
     const float step = oot_bits_float(step_bits);
-    if (!on || !(step > 1.0f && step <= 8.0f)) return seconds_bits;   /* (the host's longest step is 4) */
+    const int scaled = (step > 1.0f && step <= 8.0f) || (fine && step > 0.0f && step < 1.0f);
+    if (!on || !scaled) return seconds_bits;   /* (the host's longest step is 4) */
     return oot_float_bits(oot_bits_float(seconds_bits) * step);
 }
 

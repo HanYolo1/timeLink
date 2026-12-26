@@ -1,4 +1,4 @@
-"""Below 60 fps, Havok cloth (Link's cap, romfs Phive/Cloth) keeps the game's clock (host/oot_high_fps.h oot_cloth_seconds,
+"""Havok cloth (Link's cap, romfs Phive/Cloth) keeps the game's clock below 60 fps and above a cap of 60 (host/oot_high_fps.h oot_cloth_seconds,
 host/oot_high_fps.c hos_oot_cloth_seconds, nx2/oot_patches.py patch_cloth_time).
 
 The simulate operator's per-frame setup, f_81b3aa48, takes its time (+8) and a count (+24) from its step context and stores, in
@@ -6,14 +6,17 @@ its frame data, the count (+0), count x subSteps x the operator's own count (+24
 that over the product: one substep's time (+48). The context's time is a 60th of a second whatever the frame (16.67 ms measured
 at 18 fps, as at 60), so at 18 fps (a frame step of 3.3) the cloth runs at 0.3 of the clock while Link moves at the game's: his
 cap swings far out and takes about a second to settle. With the hook the time is multiplied by the game's frame step (the
-float f_83b6ea90 writes at 0x84d61fc8) while that step is over 1; at 60 fps and above, and for a step that is 0, below 0, not a
-number, infinite or over 8, the game's time stays. HOS_FPS_CLOTH=0 (or off, false, no) keeps the game's.
+float f_83b6ea90 writes at 0x84d61fc8) while that step is over 1, and above a cap of 60 while it is under 1 too (there every
+frame is solved, and a whole 60th each made the cloth run fast) unless HOS_FPS_CLOTH_60=1 holds frames instead; at a step of 1, and
+for one that is 0, below 0, not a number, infinite or over 8, the game's time stays. HOS_FPS_CLOTH=0 (or off, false, no) keeps the
+game's.
 
 The setup is lifted as the game has it (the lines of f_81b3aa48 that make the frame data, and a stand-in for the operator's own
 count), run through patch_file, compiled with stand-ins for guest memory, the repository's switch rule (gpu/vk/compat/
 timeLink_env.h) and the host's hos_oot_cloth_seconds (cut from host/oot_high_fps.c), and run with the context's 60th at frame
 steps from 0.06 (1000 fps) to 4.0 (15 fps, the longest the host gives) and the bad ones, with instance scales of 1 and 2, each
-setup twice from the same context, for HOS_FPS_CLOTH unset, 1, yes, 0 and off. Each frame data must cover the frame's time over
+setup twice from the same context, for HOS_FPS_CLOTH unset, 1, yes, 0 and off, at a cap of 60 and above it, and above it with
+HOS_FPS_CLOTH_60=1. Each frame data must cover the frame's time over
 1 (else the game's 60th), over the instance's scale, its substeps adding up to it, with the game's counts (no more solves), the
 context left as it was and the second setup the same as the first. The patch hooks the context's time once, declares the hook,
 and leaves a file patched before, or whose code differs, as it is.
@@ -86,6 +89,7 @@ static const uint64_t g_module_base = 0;
 static uint8_t mem[0x1000];
 static uint32_t substeps, game_step;
 static int fps_log(void) { return 0; }
+static int timed(void) { return getenv("TEST_TIMED") != 0; }   /* (a cap above 60) */
 static void hos_log(const char *f, ...) { (void)f; }
 static LONG64 InterlockedIncrement64(volatile LONG64 *p) { return ++*p; }
 static uint64_t recomp_load32(Ctx *c, uint64_t a) {
@@ -160,7 +164,7 @@ def hos_cloth(source):
     """host/oot_high_fps.c's hos_oot_cloth_seconds, when there (the patched setup calls it)"""
     if "uint32_t hos_oot_cloth_seconds(" not in source:
         return ""
-    return block(source, "uint32_t hos_oot_cloth_seconds(") + "\n"
+    return "".join(block(source, head) + "\n" for head in ("static int cloth_60(", "uint32_t hos_oot_cloth_seconds("))
 
 
 def compiler():
@@ -168,8 +172,8 @@ def compiler():
 
 
 class ClothTimeTests(unittest.TestCase):
-    def frames(self, switch):
-        """[(step, the game's count, subSteps, own count, count, own, total, time, substep)] at HOS_FPS_CLOTH=switch"""
+    def frames(self, switch, timed, sixty):
+        """[(step, the game's count, subSteps, own count, count, own, total, time, substep)] at HOS_FPS_CLOTH=switch, timed: a cap above 60, sixty: HOS_FPS_CLOTH_60=1"""
         patched = oot_patches.patch_file(LIFTED_CLOTH, "code_cloth.c", False)[0]
         host = (ROOT / "host" / "oot_high_fps.c").read_text(encoding="utf-8")
         program = RUNTIME + hos_cloth(host) + patched.replace('#include "a64.h"\n', "") + FRAMES
@@ -182,7 +186,12 @@ class ClothTimeTests(unittest.TestCase):
                                    text=True, capture_output=True)
             self.assertEqual(build.returncode, 0, build.stderr)
             env = dict(os.environ)
-            env.pop("HOS_FPS_CLOTH", None)
+            for name in ("HOS_FPS_CLOTH", "HOS_FPS_CLOTH_60", "TEST_TIMED"):
+                env.pop(name, None)
+            if timed:
+                env["TEST_TIMED"] = "1"
+            if sixty:
+                env["HOS_FPS_CLOTH_60"] = "1"
             if switch != "unset":
                 env["HOS_FPS_CLOTH"] = switch
             run = subprocess.run([str(binary)], text=True, capture_output=True, timeout=30, env=env)
@@ -200,16 +209,17 @@ class ClothTimeTests(unittest.TestCase):
         if not compiler():
             self.skipTest("no C compiler")
         wrong = []
-        for switch in SWITCH:
+        for switch, timed, sixty in [(s, t, x) for s in SWITCH for t, x in ((False, False), (True, False), (True, True))]:
             on = switch not in ("0", "off")
-            for step, game, sub, own, scale, count, own_out, total, seconds, substep, same, kept in self.frames(switch):
-                at = "step %g, the game's count %d x %d x %d, scale %g, HOS_FPS_CLOTH %s" % (step, game, sub, own, scale, switch)
+            for step, game, sub, own, scale, count, own_out, total, seconds, substep, same, kept in self.frames(switch, timed, sixty):
+                at = "step %g, the game's count %d x %d x %d, scale %g, HOS_FPS_CLOTH %s, %s%s" % (
+                    step, game, sub, own, scale, switch, "a cap above 60" if timed else "a cap of 60", ", HOS_FPS_CLOTH_60=1" if sixty else "")
                 if count != game or own_out != own or total != game * sub * own:   # (no more solves)
                     wrong.append("%s: the frame data's counts %d, %d, %d, not the game's" % (at, count, own_out, total))
                 if not math.isclose(substep * total, seconds, rel_tol=1e-5):
                     wrong.append("%s: the substeps add up to %.6f s of the %.6f s stored" % (at, substep * total, seconds))
-                timed = on and 1.0 < step <= 8.0   # (below 60 fps; else, and for a bad step, the game's 60th)
-                frame = (step if timed else 1.0) / 60 / scale
+                scaled = on and (1.0 < step <= 8.0 or (timed and not sixty and 0.0 < step < 1.0))   # (else, and for a bad step, a 60th)
+                frame = (step if scaled else 1.0) / 60 / scale
                 if not math.isclose(seconds, frame, rel_tol=1e-5):
                     wrong.append("%s: the cloth steps %.2f ms where %.2f ms is right" % (at, seconds * 1000, frame * 1000))
                 if not same or not kept:

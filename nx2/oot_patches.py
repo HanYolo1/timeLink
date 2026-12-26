@@ -751,12 +751,13 @@ TAKEOFF_VELOCITY_DECL = "extern void hos_oot_takeoff_velocity(uint64_t object, u
 # Below 60 fps, Havok cloth (Link's cap, romfs Phive/Cloth): the simulate operator's per-frame setup, f_81b3aa48, loads its step
 # context's time (x22 + 8) and stores it with a substep's (+44, +48 of its frame data). The time is a 60th whatever the frame, so the
 # cloth runs slow (0.3 of the clock at 18 fps: Link's cap swings out and settles slowly). hos_oot_cloth_seconds multiplies it by the
-# game's frame step while that is over 1: the float f_83b6ea90 writes at 0x84d61fc8 (host/oot_high_fps.h).
+# game's frame step (the float f_83b6ea90 writes at 0x84d61fc8) while that is over 1, and above a cap of 60 while it is under 1 too,
+# where the cloth ran fast (host/oot_high_fps.h).
 CLOTH_HEAD = "void f_81b3aa48(Ctx *__restrict A64_NOESC c) {\n"
 CLOTH_OLD = "    { { uint64_t _v=recomp_load64(c,(c->x[22]+8ULL)); a64_vset64(c->vreg[0],_v); } }\n"
 CLOTH_NEW = ("    { { uint64_t _v=recomp_load64(c,(c->x[22]+8ULL)); _v=(_v&0xffffffff00000000ULL)|hos_oot_cloth_seconds((uint32_t)_v, "
              "(uint32_t)recomp_load32(c,g_module_base + 0x84d61fc8ULL)); a64_vset64(c->vreg[0],_v); } }"
-             "   /* (nx2/oot_patches.py: the cloth's time below 60 fps) */\n")
+             "   /* (nx2/oot_patches.py: the cloth's time) */\n")
 CLOTH_DECL = "extern uint32_t hos_oot_cloth_seconds(uint32_t seconds_bits, uint32_t step_bits);\n"
 
 # Above 60 fps (HOS_FPS_CLOTH_60=1), the cloth's solve job, f_81b47080 (run by the job runner f_8016b620, once a frame for each
@@ -1447,7 +1448,7 @@ def patch_file(s, name, protect_hearts=False):
     cloth, found = patch_cloth_time(out)
     counts["cloth time"] += found
     if cloth != out:
-        lines.append("oot_patches: the cloth's time below 60 fps in " + name)
+        lines.append("oot_patches: the cloth's time in " + name)
     out = cloth
     solve, found = patch_cloth_solve(out)
     counts["cloth solve"] += found
