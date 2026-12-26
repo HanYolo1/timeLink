@@ -2405,6 +2405,8 @@ static void game_log(const char *line) { hos_log("%s", line); }
 void rx_close_asked(void);   /* (rx_backend.c) */
 static void game_quit(void) {   /* (as the window's close: the pipelines made since the last save kept, then out) */
     rx_close_asked();
+    void hos_fs_wait_writes(void);   /* (nn_fs.c: a file the game is writing, up to 3 s) */
+    hos_fs_wait_writes();
     hos_log("control: exiting");
     hos_log_flush();
     void hos_crash_clean_end(void);
