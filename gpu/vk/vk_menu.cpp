@@ -4419,6 +4419,8 @@ static void probe_upscalers_soon() {
     });
 }
 
+void upscalers_probe_start() { probe_upscalers_soon(); }
+
 void startup_screen(const StartupView* view) {
     if (!view) {
         startup_on.store(false, std::memory_order_release);
@@ -4669,6 +4671,16 @@ bool resolution_auto() { return opts.resolution == 0; }
 int resolution_scale() {
     const float s = upscaler_rows::percent(ur::snap_render(upscaler(), opts.resolution)) / 100.0f;
     return s > 0 ? (int)(twelfths(s) * 10000.0f / 12.0f + 0.5f) : 0;   // (the twelfth game_size labels)
+}
+void upscale_input_largest(uint32_t ow, uint32_t oh, bool full, uint32_t& w, uint32_t& h) {
+    w = ow, h = oh;
+    if (full) return;
+    int scale = resolution_scale();
+    if (scale > 0)   // (host/nn_vi.c: HOS_RES_SCALE is the fixed path's scale over the row's)
+        if (const char* e = getenv("HOS_RES_SCALE"); e && *e)
+            if (const float v = (float)atof(e); v > 0.0f && v <= 1.0f) scale = (int)(v * 10000.0f + 0.5f);
+    if (scale <= 0) return void(w = h = 0);
+    if (scale < 10000) ur::share_size(ow, oh, scale, w, h);
 }
 
 void menu_set_gpu_count(int count) {
