@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 
 namespace mkwvk::upscaler_rows {
 
@@ -40,6 +41,12 @@ inline bool scales_by_mode(int upscaler) { return upscaler == DLSS || upscaler =
 constexpr int kPercent[] = {0, 100, 75, 67, 50, 58, 33, 42, 83, 92};
 constexpr int kValues = sizeof kPercent / sizeof kPercent[0];
 inline int percent(int v) { return v > 0 && v < kValues ? kPercent[v] : 0; }
+/// (timelink) The size the game draws the 3D at for a share (1/10000) of an output of ow x oh: its nearest twelfth, 1 to 12, both
+/// sides rounded up (a third of 4416x1864 drew 1472x622, tests/test_dlss_checks.cpp)
+inline void share_size(uint32_t ow, uint32_t oh, int scale, uint32_t& w, uint32_t& h) {
+    const uint32_t k = (uint32_t)std::clamp((scale * 12 + 5000) / 10000, 1, 12);
+    w = (ow * k + 11) / 12, h = (oh * k + 11) / 12;
+}
 
 /// The steps the Render resolution row takes, best first after Auto. DLSS: its Quality, Balanced, Performance and Ultra
 /// Performance; Auto too, since DLSS follows the game's dynamic size (vk_dlss.cpp makes its feature again when the size
