@@ -87,6 +87,10 @@ void temporal_prewarm(VkCommandBuffer cmd);
 /// The draws of the last frame (vk_replay.cpp status_tick) and the size of the picture the game presented (do_present)
 void temporal_note_frame(int64_t draws);
 void temporal_note_present(uint32_t width, uint32_t height);
+/// (timelink) The game asked for its gameplay upscale (temporal_upscale) in this frame or the two before: it draws a 3D
+/// scene now, whether or not an engine then drew it (failed, refused, not this frame). Not in its own menus, movies and
+/// loading screens. Without the lock (an atomic frame number)
+bool temporal_scene_now();
 void temporal_reset_failure();
 
 /// For the renderer's status line (vk_replay.cpp status_tick): while an engine draws, its details since the last call into b

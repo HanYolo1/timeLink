@@ -175,7 +175,7 @@ struct State {
     // (the gameplay upscale's output, as last seen: the scene sizes the upscaler can take follow from it,
     // temporal_scene_size. Read on the game's draws without the lock)
     std::atomic<uint32_t> out_w{0}, out_h{0};
-    std::atomic<uint64_t> asked_frame{0};  // (timelink: the frame the game last asked for its gameplay upscale: temporal_prewarm)
+    std::atomic<uint64_t> asked_frame{0};  // (timelink: the frame the game last asked for its gameplay upscale: temporal_prewarm, temporal_scene_now)
     std::atomic<uint64_t> last_frame{0};   // (the frame an engine last drew: read on the game's thread too)
     float last_jitter[2]{};   // (its camera's jitter: the frame before's, for the next one)
     float last_vp[16]{};      // (its camera's view-projection: the frame before's)
@@ -910,6 +910,11 @@ int temporal_status(char* b, size_t n) {
     s.status_draws = s.actor_draws, s.status_frames = s.actor_frames, s.actor_ns = 0, s.status_drawn = s.status_passed = 0;
     s.poses_read = s.poses_copied = 0;
     return mode;
+}
+
+bool temporal_scene_now() {
+    const uint64_t asked = st().asked_frame.load(std::memory_order_relaxed);
+    return asked && texture_frame_no() - asked <= 2;
 }
 
 void temporal_reset_failure() {
