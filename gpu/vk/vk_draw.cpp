@@ -8537,11 +8537,15 @@ bool temporal_stand_in(VkCommandBuffer cmd, const NvnState& s, const Program& p)
     vertex_set.on = false, last_ib.on = false;
     return done;
 }
+/// (vk_framegen.cpp) Whether frame generation wants the HUD copies: for AMD FSR 3.1's interpolation where it is
+/// asked, and for NVIDIA DLSS Frame Generation through NGX's HUD-less picture while it makes the frames
+bool framegen_hud_wanted();
 /// (timelink) The picture a gameplay upscale writes (its output, found as temporal_stand_in finds it), for frame generation's
-/// HUD mark (vk_framegen.h framegen_hud_before: copied once the upscale wrote it, whichever drew it). Null unless AMD FSR
-/// 3.1's frame interpolation is asked for, or for any other dispatch
+/// HUD mark (vk_framegen.h framegen_hud_before: copied once the upscale wrote it, whichever drew it). Null unless frame
+/// generation wants the HUD copies (framegen_hud_wanted: AMD FSR 3.1's interpolation, NVIDIA DLSS Frame Generation's
+/// HUD-less picture), or for any other dispatch
 static Texture* upscale_picture(const NvnState& s, const Program& p, uint32_t* level) {
-    if (p.stages.empty() || !fsr3fi::frames_wanted()) return nullptr;
+    if (p.stages.empty() || !framegen_hud_wanted()) return nullptr;
     const Stage& st = p.stages[0];
     if (!gameplay_network(p.key) && !(st.info.uses_cooperative_matrix && st.info.texture_descriptors.size() == 1 &&
                                       st.info.image_descriptors.size() == 1))
