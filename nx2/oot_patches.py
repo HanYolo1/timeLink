@@ -534,7 +534,7 @@ def patch_loop_pose(s):
 #   Cut to 0, the rings Link and the actors make in water stood still above 60 fps. Found by atk3001 for Lichii (zortos293/
 #   Lichii#1152), as ported to Fritchii (Frizti/Fritchii d389685a4, 063dbb741): its remainder is kept per water object (x21).
 #   Whole frames carried, a frame ran all its substeps or none (0 or 4 at 108 fps), and the rings stood still for a frame and
-#   then jumped (issue 1199): the substeps are carried instead (WHOLE_TIMES), 2 or 3 every frame.
+#   then jumped (Longshot's issue 1199): the substeps are carried instead (WHOLE_TIMES), 2 or 3 every frame.
 # - f_803edf70, the time of day: each frame it adds (int)(2 * step) game seconds (+60) to the seconds of the day (+40, a day of
 #   86400, then the day count +44). Cut, it added 1 a frame below 120 fps (the day slower: 83% at 100) and 0 above 120, where
 #   the clock stood still and the sun swung back and forth over the frozen hour.
@@ -588,7 +588,7 @@ WHOLE_SITES = tuple((h.replace("@", "\n"), o.replace("@", "\n"), k) for h, o, k 
 WHOLE_MARK = "/* (the step's whole frames: nx2/oot_patches.py) */"
 WHOLE_DECL = "extern uint32_t hos_frame_whole(uint64_t at, uint32_t amount_bits);\n"
 WHOLE_TIMES_DECL = "extern uint32_t hos_frame_whole_times(uint64_t at, uint32_t amount_bits, uint32_t times);\n"
-WHOLE_TIMES = {"void f_800672e0(Ctx *__restrict A64_NOESC c) {\n": "c->x[8]"}   # (the water's substeps, issue 1199)
+WHOLE_TIMES = {"void f_800672e0(Ctx *__restrict A64_NOESC c) {\n": "c->x[8]"}   # (the water's substeps, Longshot's issue 1199)
 
 
 def whole_new(old, key, times=None):
@@ -700,7 +700,7 @@ HORSE_DECL = "extern int hos_oot_horse_whole_step(uint32_t step_bits, uint64_t s
 # Three characters' update modules (f_80159dc0, f_8015d490, f_838baa40) carry a character that stands on a moving floor by the
 # floor's velocity, but first test the physics time object's 1/dt (its +40) against 100, and above it (a frame under 10 ms: at
 # 60 fps, time slowed below 0.6) carry it by a tenth of it. Above 100 fps every frame is under 10 ms, so Link and the enemies
-# slid to the back of the Shadow Temple's barge (issue 439). Each module's branch to the tenth (its own label) asks
+# slid to the back of the Shadow Temple's barge (Longshot's issue 439). Each module's branch to the tenth (its own label) asks
 # hos_oot_floor_carry_slow too: above a 60 fps cap, on a frame under a 60 fps one, it is 1/dt times the frame's step (the time
 # object's, [[slot]]+0x10) over 100, the game's test as it would be at 60 fps (host/oot_high_fps.h).
 FLOOR_SITES = (("void f_80159dc0(Ctx *__restrict A64_NOESC c) {\n", "L_8015a39c"),
@@ -718,7 +718,7 @@ FLOOR_DECL = "extern int hos_oot_floor_carry_slow(uint32_t inv_dt_bits, uint64_t
 # A rigid body's update before the physics step, f_804f5030, on its path for a body driven to a target (x20 the controller, x23
 # the body): the game sets the target (+0x3c) to the body's position plus this frame's move and asks for (target - position) /
 # dt. Above 60 fps Havok's solve delivers only part of it (0.86 at 120 fps), the next target starts from where the body ended
-# up, and Link's pull-up onto a ledge fell short: he slid back on the lip (issue 1494). Before the target is read,
+# up, and Link's pull-up onto a ledge fell short: he slid back on the lip (Longshot's issue 1494). Before the target is read,
 # hos_oot_drive_target adds last update's shortfall to Link's (host/oot_high_fps.h). The path is in the function twice.
 DRIVE_HEAD = "void f_804f5030(Ctx *__restrict A64_NOESC c) {\n"
 # (two copies of that path, the body loaded into x23 or x24: the same type test, reached from different places)
@@ -1015,7 +1015,7 @@ def patch_cloth_solve(s):
 
 # f_8263e8e0, the steering update: after applying a turn it clamps the saved rate (+36) to the turn's magnitude times
 # the step. The turn was already scaled by the step, so a rate-limited update keeps rate * step squared: above 60 fps
-# Gohma can keep circling the ceiling without reaching her next point (issue 312). Convert the turn back to a rate for
+# Gohma can keep circling the ceiling without reaching her next point (Longshot's issue 312). Convert the turn back to a rate for
 # both bounds when 0 < step < 1. At a step of 1 or more, and for invalid steps, keep the game's arithmetic unchanged.
 TURN_RATE_HEAD = "void f_8263e8e0(Ctx *__restrict A64_NOESC c) {\n"
 TURN_RATE_OLD = """    {uint64_t _a=0,_b=0,_z,_v;memcpy(&_a,c->vreg[0],4);memcpy(&_b,c->vreg[1],4);_z=(_a^_b)&0x80000000ULL;

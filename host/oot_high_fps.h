@@ -47,7 +47,7 @@
    moving floor is carried by the floor's velocity, but each module first tests the physics time object's 1/dt (+0x28) and,
    above 100 (a frame under 10 ms: at 60 fps, time slowed below 0.6 of real time), carries the character by a tenth of it.
    Above 100 fps every frame is under 10 ms: on the Shadow Temple's barge Link and the enemies kept a tenth of its velocity and
-   slid to its back (issue 439; the share moved from all to a tenth at 1/dt 100, at any step either side of it). Above a
+   slid to its back (Longshot's issue 439; the share moved from all to a tenth at 1/dt 100, at any step either side of it). Above a
    cap of 60, on a frame shorter than a 60 fps one, 1/dt times the frame's step (the game's time object, +0x10: 0.5 at 120 fps)
    is tested instead: the game's test as it would be at 60 fps, so time slowed below 0.6 still takes the tenth. At a cap of
    60, and on a frame of a 60 fps one or longer, the game's own test decides.
@@ -60,7 +60,7 @@
    delivers only part of the move (1.00 at 60, 0.94 at 90, 0.86 at 120, 0.82 at 144, 0.78 at 170, whatever the solver's
    substep count), and the next target starts from where the body ended up, so the shortfall is never made up: the pull-up
    lifted Link 2.5 m instead of 2.8 at 140 fps, and he slid back on the lip until he got over, falling back to the hang when
-   forward was let go (issue 1494). Above a cap of 60, on a frame shorter than a 60 fps one, Link's driven body is given last
+   forward was let go (Longshot's issue 1494). Above a cap of 60, on a frame shorter than a 60 fps one, Link's driven body is given last
    update's target plus this frame's move instead (its target plus what the physics left of the last one), at most three
    frames' moves more, so it follows the animation's path. A climb starts from the game's own target (the carry needs the
    update before). At a cap of 60 nothing is carried: the body lands on its target there. (The physics' share is tuned in

@@ -1,4 +1,4 @@
-"""The saved steering rate in f_8263e8e0 does not decay on short steps (#312).
+"""The saved steering rate in f_8263e8e0 does not decay on short steps (Longshot's issue 312).
 
 Apply the real patch pipeline to an authored update with the two short arithmetic
 anchors, then compile and check its saved rate. Both signs, rate-limited and

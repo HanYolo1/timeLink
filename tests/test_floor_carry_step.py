@@ -1,6 +1,6 @@
 """A moving floor's carry above 60 fps (nx2/oot_patches.py patch_floor_carry, host/oot_high_fps.h oot_floor_carry_slow).
 
-A character standing on a moving floor (the Shadow Temple's barge, issue 439) is carried by the floor's velocity, which three
+A character standing on a moving floor (the Shadow Temple's barge, Longshot's issue 439) is carried by the floor's velocity, which three
 of the characters' update modules (f_80159dc0, f_8015d490, f_838baa40) add to the character's. Each first tests the physics
 time object's 1/dt ([[...]]+0xc0, +0x28) against 100 and, above it (a frame under 10 ms: at 60 fps, time slowed below 0.6),
 scales the floor's velocity by 0.1. Above 100 fps every frame is under 10 ms: Link and the enemies on the barge kept a tenth
