@@ -574,7 +574,7 @@ HLE(_ZN2nn2os11UnlockMutexEPNS0_9MutexTypeE) {
    initialised; lr, the guest return address there, only names the place in the HOS_MUTEX_WATCH lines and in the wait's own
    (HOS_MUTEX_TRACE, HOS_CHAIN). 1 when the lock's first attempt found the mutex owned by another thread (the lock waited
    for it), 0 when it was free, reserved for a woken waiter with no owner, or this thread's own.
-   Ported from Longshot 0bedaaad (https://git.magicbean.dev/MagicBeanDev/Longshot/pulls/3474), by llun. */
+   Ported from Longshot 0bedaaad (its pull request 3474), by llun. */
 static void host_watch(const char *what, uint64_t guest, uint64_t lr, Obj *m) {
     Ctx at;
     memset(&at, 0, sizeof at);

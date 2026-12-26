@@ -117,6 +117,8 @@ VkResult vkQueueSubmit2(VkQueue, uint32_t n, const VkSubmitInfo2* si, VkFence) {
         }
     return VK_SUCCESS;
 }
+void host_read_barrier(VkCommandBuffer) {}   // (its own check: test_host_read_barrier.py)
+VkResult submit_or_retry(const VkSubmitInfo2& si, VkFence fence) { return vkQueueSubmit2(VK_NULL_HANDLE, 1, &si, fence); }   // (its own check: test_submit_oom.py)
 std::mutex cbs_mu;
 VkCommandBuffer make_cb(const char* what, int k) {
     auto cb = std::make_unique<VkCommandBuffer_T>();

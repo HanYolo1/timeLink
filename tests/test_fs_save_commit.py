@@ -24,7 +24,7 @@ import tempfile
 if sys.platform == "linux":
     import resource
 
-RUN_ALL_ARGS = ["--cc", "{cc}"]
+RUN_ALL_ARGS = ["--cc", "{cxx}"]
 ROOT = Path(__file__).resolve().parents[1]
 
 # (every nn::fs call the save change touches, as the game imports them)
@@ -963,6 +963,7 @@ def main():
     parser.add_argument("--source", type=Path, default=ROOT / "host/nn_fs.c")
     parser.add_argument("--case", choices=["a", "all"], default="all")
     args = parser.parse_args()
+    args.cc = re.sub(r"(clang|g)\+\+(?=[^/\\]*$)", lambda m: "clang" if m[1] == "clang" else "gcc", args.cc)   # (run_all.py gives the C++ compiler: its C one)
     if args.worker:
         process_worker(*args.worker)
         return

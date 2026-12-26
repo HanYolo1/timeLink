@@ -862,7 +862,7 @@ void program_cache_borrow(uint64_t key, const std::function<void(Program&)>& fn)
     }
 }
 
-// (timelink, ported from Longshot f1b17d59 and 6d83ab42, https://git.magicbean.dev/MagicBeanDev/Longshot/pulls/1844, by
+// (timelink, ported from Longshot f1b17d59 and 6d83ab42, its pull request 1844, by
 // SadTransGirl) Which programs' graphics modules program_cache_drop_loaded let go, and which of those did not make again: kept
 // here and not in Program, whose size is part of the translator's stamp (vk_shader.cpp translator_stamp, abi[]): a member added
 // there makes every player prepare every shader again. By key and variant, with the program let go beside them: one borrowed for
