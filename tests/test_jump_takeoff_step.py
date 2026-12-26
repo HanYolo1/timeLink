@@ -104,7 +104,6 @@ static uint8_t *guest(uint64_t a) {
 #define GP(a) ((void *)guest(a))
 #define G64(a) (*(uint64_t *)GP(a))
 static void *hos_guest_range(uint64_t a, uint64_t n) { return a == 0x84c9e890ULL || a + n <= sizeof mem ? GP(a) : NULL; }
-static void hos_guest_copy(uint64_t a, const void *src, uint64_t n) { memcpy(GP(a), src, (size_t)n); }
 static void recomp_stp32(Ctx *c, uint64_t a, uint64_t p0, uint64_t p1) {
     uint32_t v[2] = {(uint32_t)p0, (uint32_t)p1};
     (void)c;

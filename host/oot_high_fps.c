@@ -228,7 +228,7 @@ void hos_oot_takeoff_velocity(uint64_t object, uint64_t velocity, uint64_t slot)
     if (!next) return;
     const float speed = oot_takeoff_rest_speed(vy, vy0, step0, step);
     if (speed == vy) return;   /* (still rising: a side hop) */
-    hos_guest_copy(velocity + 4, &speed, 4);
+    memcpy(GP(velocity + 4), &speed, 4);   /* (the range is checked above) */
     if (fps_log()) {
         static volatile LONG64 lifts;
         const LONG64 n = InterlockedIncrement64(&lifts);
