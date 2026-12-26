@@ -85,6 +85,8 @@ void fps_wait(int, int64_t) {}
 int64_t fps_clock() { return 0; }
 template<class... T> void logf(const char*, T...) {}
 void present_thread_drain() {}
+bool swapchain_made_ready() { return true; }
+void retire_swapchain() {}
 bool invalidate_lost_surface(VkResult) { return true; }
 bool create_swapchain(uint32_t, uint32_t) { return true; }
 struct Lost {};

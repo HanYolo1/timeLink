@@ -4920,8 +4920,14 @@ void present_image(VkImage src, uint32_t sw, uint32_t sh, const int crop[4], VkI
                 if (remakes < 1000) remakes++;
                 present_thread_drain();   // (before the queue's lock: the presenter takes it)
                 std::lock_guard qk(dev.present_mu);
-                create_swapchain(dev.swap_extent.width, dev.swap_extent.height);   // (the held image let go at the next present)
-                held_since = now;   // (not made, a window with no size: tried again only after the next wait, not at each present)
+                // (the old swapchain, its image held, let go first and never passed as oldSwapchain, on every vendor as
+                // on NVIDIA already: AMD's Windows driver (26.11.2) given it did not return from vkCreateSwapchainKHR for 20 s,
+                // or ever, the queue's lock held all that time, the recorder and the game stopped with it)
+                const uint32_t width = dev.swap_extent.width, height = dev.swap_extent.height;
+                if (!swapchain_made_ready()) return;
+                retire_swapchain();
+                create_swapchain(width, height);   // (the held image let go with its swapchain)
+                held_since = now;   // (not made, a window with no size: the chain is gone, made again by the next present as after a resize)
             }
             return;
         }
@@ -5326,9 +5332,19 @@ void present_hand_off(uint32_t index, VkFence done) {
 }  // namespace
 /// Waits until the presenter thread has made the present it was handed (none: at once). Before a swapchain is made again or destroyed,
 /// and never with dev.present_mu held (a resize must not wait on a present that waits for the window). Gives up after 5 s, said
-void present_thread_drain() {
+/// (then false)
+bool present_thread_drain() {
     std::unique_lock lk(presenter.mu);
-    if (!presenter_wait_idle(lk, 5000)) logf("vk: presenter thread: its present not made in 5 s; going on without it");
+    if (presenter_wait_idle(lk, 5000)) return true;
+    logf("vk: presenter thread: its present not made in 5 s; going on without it");
+    return false;
+}
+/// Whether the swapchain can be destroyed now: not while the presenter thread still makes a present of it, which reads its
+/// semaphores
+bool swapchain_made_ready() {
+    if (present_thread_drain()) return true;
+    logf("vk: a present of this swapchain is still in the making on the presenter thread: the chain waits for it");
+    return false;
 }
 
 
