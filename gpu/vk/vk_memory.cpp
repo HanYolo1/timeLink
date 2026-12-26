@@ -1492,7 +1492,7 @@ WbPages wb_direct;
 // one part or with one value are no case of their own. A read that covers its first or last page only in part takes the
 // last note if it touches its bytes and the rest if it touches others; every other page as before.
 // RX_VK_WB_SPANS=0: the page rule only.
-// Ported from Longshot 682a6640 (https://git.magicbean.dev/MagicBeanDev/Longshot/pulls/2366), by Veix.
+// Ported from Longshot 682a6640 (its pull request 2366), by Veix.
 bool wb_spans_on() {
     static const bool on = [] {
         const char* const e = getenv("RX_VK_WB_SPANS");

@@ -16,7 +16,7 @@
 
    HOS_SOUND_QUEUE_LOCK=0: no lock, as shipped.
 
-   Ported from Longshot 0bedaaad (https://git.magicbean.dev/MagicBeanDev/Longshot/pulls/3474, GPL-3.0), by llun, whose fix is
+   Ported from Longshot 0bedaaad (its pull request 3474, GPL-3.0), by llun, whose fix is
    in Rust. */
 #include "hos.h"
 #include <stdlib.h>

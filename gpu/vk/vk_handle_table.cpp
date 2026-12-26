@@ -9,7 +9,7 @@
 // a GPU buffer write has marked it: 4 to 8 GB in the 15 seconds after the pause menu closes. Those elements name nothing now, and
 // are not computed. RX_VK_HANDLE_TABLE_COUNT=0: every element, as before.
 //
-// Ported from Longshot b9bd74a2 (https://git.magicbean.dev/MagicBeanDev/Longshot/pulls/2258), by Veix. Here in a file of its own
+// Ported from Longshot b9bd74a2 (its pull request 2258), by Veix. Here in a file of its own
 // and not in vk_shader.cpp's stage_handles: that file's bytes are part of the translator's stamp (nx2/translator_files.py), and a
 // change there makes every player translate every program again.
 #include <algorithm>
