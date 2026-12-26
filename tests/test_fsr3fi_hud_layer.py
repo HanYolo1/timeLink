@@ -1,4 +1,4 @@
-"""AMD FSR 3.1 frame generation lays the HUD over its made frames by how see-through it is (#1565): no halo of the real
+"""AMD FSR 3.1 frame generation lays the HUD over its made frames by how see-through it is (Longshot's 1565): no halo of the real
 frame's background around the HUD.
 
 The HUD's glows, shadows, faint icons and the minimap let the scene through: the picture as presented is D = B + T * S, the
@@ -281,7 +281,7 @@ def main():
     for comp, header, var in PAIRS:
         if not comp.exists() or not header.exists():
             raise SystemExit("%s or its header is missing: the HUD is laid over the made frames whole, halo and all "
-                             "(#1565)" % comp.name)
+                             "(Longshot's 1565)" % comp.name)
         first = header.read_bytes().partition(b"\n")[0]
         if first + b"\n" != source_line(comp, var):
             raise SystemExit("%s was not made from this %s (its first line names another hash or command): "

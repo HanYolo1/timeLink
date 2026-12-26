@@ -1,4 +1,4 @@
-"""AMD FSR 3.1 frame generation keeps the HUD it is told about where it is (#1310, #1420).
+"""AMD FSR 3.1 frame generation keeps the HUD it is told about where it is (Longshot's 1310, Longshot's 1420).
 
 The game draws its HUD into the same picture as the scene, after its gameplay upscale. FSR 3.1's interpolation guessed the HUD
 as the pixels the same in both frames, and the minimap, the button prompts' see-through backing, soft edges and anything

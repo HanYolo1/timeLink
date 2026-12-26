@@ -4,7 +4,7 @@ Its Auto named who made the last frames ("Auto: Built-in FG"), and the game's ow
 give DLSS Frame Generation no Upscaler picture to make frames from, so the built-in one made theirs: a player who opened the
 Insert menu there read that Auto had picked the built-in one, with DLSS FG nowhere in the row's choices. Now the row names
 the choice itself: DLSS FG, offered only where it runs (NGX asked once a run, before a present needs it: dlss_fg_probe),
-and Built-in FG; then (#1103) FSR 3.1 FG, AMD FSR 3.1's frame interpolation, as 2 so an options file's 1 stays Built-in
+and Built-in FG; then (Longshot's 1103) FSR 3.1 FG, AMD FSR 3.1's frame interpolation, as 2 so an options file's 1 stays Built-in
 FG. Where DLSS FG cannot run, the row has FSR 3.1 FG (0, the default; a 2 the same) and Built-in FG, and its line at FSR
 3.1 FG says why not DLSS FG. At DLSS FG on a temporal
 Upscaler, a set with no picture from it (the game's own menus, movies, loading screens) is the game's frame alone, not the

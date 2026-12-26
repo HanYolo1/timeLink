@@ -1,4 +1,4 @@
-"""A swapchain image the system has not given back holds no work on the replay's queue (#1376, #316, #1355).
+"""A swapchain image the system has not given back holds no work on the replay's queue (Longshot's 1376, Longshot's 316, Longshot's 1355).
 
 AMD's driver on Windows hands an image back from vkAcquireNextImageKHR at once and leaves the wait for it to the acquire's
 semaphore or fence. The copy into the image waited for that semaphore on the GPU, on the queue every submission of the
@@ -176,7 +176,7 @@ int main() {
     present(f);
     if (queue_held)
         problem("the copy waits on the GPU, on the replay's queue, for an image the system has not given back: every submission "
-                "after it waits too, and the GPU hang watch ends the game (#1376)");
+                "after it waits too, and the GPU hang watch ends the game (Longshot's 1376)");
     if (submits != 6) problem("a copy was submitted into an image the system has not given back");
     if (!queue_held) {
         const int a = acquires;

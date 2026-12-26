@@ -339,7 +339,7 @@ constexpr VkImageSubresourceRange ALL_LEVELS{VK_IMAGE_ASPECT_COLOR_BIT, 0, VK_RE
 /// FG cannot run) all of them, and at DLSS FG where NVIDIA DLSS Frame Generation does not make them (vk_framegen.cpp asks it
 /// first: Frame generation's Auto), at any multiplier. Built-in FG on the row: the renderer's own blend. RX_VK_FSR_FG=1 asks for it over the row, =0 never.
 /// It was opt-in (RX_VK_FSR_FG=1, 2x only) while it moved the HUD with the scene, as this game draws its HUD into the same
-/// picture and has no HUD-less colour: smeared HUD, a ghost trail behind Link, a see-through rectangle (#1635 and seven
+/// picture and has no HUD-less colour: smeared HUD, a ghost trail behind Link, a see-through rectangle (Longshot's 1635 and seven
 /// duplicates, 2026-11-10). The patched passes keep it where it is (kKeepStatic; RX_VK_FSR_FG_HUD=0: AMD's as they were).
 uint32_t asked() {
     static const int env = []() {

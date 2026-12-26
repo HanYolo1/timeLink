@@ -10,7 +10,7 @@
 //  - the camera: the same uniform buffer and the same checks as vk_temporal.cpp's temporal_note_scene_draw; the near plane and the
 //    field of view are read from its projection (fsr3_math.h), so nothing in the game is hooked for them;
 //  - the motion: the camera's, from the scene depth with dlss_prep.comp's math (shaders/fsr3_prep.comp). #841's actor motion
-//    (the skinned draws drawn again with last frame's bones) is in vk_temporal.cpp, in every build since #1008: FSR 3.1's
+//    (the skinned draws drawn again with last frame's bones) is in vk_temporal.cpp, in every build since Longshot's 1008: FSR 3.1's
 //    upscaler takes it on the chain, and its frame interpolation from the chain's motion copied over this file's
 //    (take_motion), whether an engine draws or not (vk_temporal.h temporal_fg_inputs).
 #pragma once
