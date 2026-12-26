@@ -646,7 +646,8 @@ HDR, Detail, and GPU and memory (last: the rows to change when something is wron
   one finer mip step for each halving of the 3D below 75% (the game already does so for its own 75%).
   `RX_VK_UPSCALE_LOD_BIAS=0` turns it off; `RX_VK_DLSS_LOD_OFFSET=<steps>` sets DLSS's extra step for a run (-1 by default,
   0 for none, down to -3).
-- **NVIDIA Reflex** Off is the game as without it. `RX_VK_REFLEX_LOG=1` logs the driver's latency timings every 300
+- **NVIDIA Reflex** Off still sends NVIDIA's driver the frame's markers, with low latency off, as NVIDIA asks: without them it
+  could hold a present for up to 200 ms with frame generation on. `RX_VK_REFLEX_LOG=1` logs the driver's latency timings every 300
   frames while it is on.
 - **AMD Anti-Lag 2** Off is the game as without it. It works with Frame generation too: each game frame's present
   stage is given when that frame itself is shown, not at the made frames before it.
