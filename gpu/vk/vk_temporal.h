@@ -97,6 +97,11 @@ void temporal_note_present(uint32_t width, uint32_t height);
 /// loading screens. Without the lock (an atomic frame number)
 bool temporal_scene_now();
 void temporal_reset_failure();
+/// (timelink) A camera cut between the frame before and this one (dlss_math::camera_cut on this frame's reprojection and
+/// projection): every user of the motion then makes none and starts its history again, with this one test: the chain
+/// (temporal_upscale, so DLSS, DLAA, FSR 4, FSR 3.1 and DLSS Frame Generation through f.reset), fg_inputs, and FSR 3.1's frame interpolation's own inputs
+/// (vk_fsr3_inputs.cpp prepare). RX_VK_DLSS_CUT=0: never. Logged once a frame, the first 20 and then every 100th
+bool temporal_camera_cut(const float reproject[16], const float projection[16]);
 
 /// For the renderer's status line (vk_replay.cpp status_tick): while an engine draws, its details since the last call into b
 /// ("; DLSS: jitter ..., actor motion ..., its images ... MB") and temporal_mode(); else 0 and b left alone
