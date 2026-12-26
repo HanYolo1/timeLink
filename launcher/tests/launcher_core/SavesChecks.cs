@@ -516,6 +516,19 @@ static class SavesChecks
                 "Never the shared folder itself; no 2.x Builder's for a portable launcher.");
         Require(Saves.Gather(c.Windows, old, () => c.Busy) == null && Saves.Gather(c.Linux, old, () => c.Busy) == null, "Nothing to gather.");
 
+        // (timeLink's working copy, host/nn_fs.c save-work: never a save, and a journal in it waits for the game)
+        var staged = new Case(root, "staged");
+        var workCopy = P(staged.Data, "timeLink", "save-work", Uid);
+        MakeSave(workCopy, "WORK");
+        Require(Saves.Find(workCopy).Count == 0 && Saves.Find(P(staged.Data, "timeLink", "save-work")).Count == 0
+                && Saves.Find(P(staged.Data, "timeLink")).Single().Path == staged.Hs, "The working copy is no save.");
+        Fails(() => Saves.Copy(workCopy, staged.Li, staged.Backups, "import", "x", running: () => Array.Empty<string>()), "working copy", "Copied from it.");
+        File.WriteAllText(workCopy + ".lock", "");
+        Require(Saves.PendingJournal(staged.Hs) == null, "The lock is no save waiting.");
+        File.WriteAllText(workCopy + ".journal", "R option.sav\nE\n");
+        foreach (var (from, to) in new[] { (staged.Hs, staged.Li), (staged.Li, staged.Hs) })
+            Fails(() => Saves.Copy(from, to, staged.Backups, "import", "x", force: true, running: () => Array.Empty<string>()), "journal", "A save cut short.");
+
         var when = new DateTime(2026, 11, 13, 9, 0, 0);
         var sharedSave = P(c.Windows.TimeLinkUser, "save");
         MakeSave(P(builds, "user", "save", Uid), "OLD");
@@ -528,6 +541,12 @@ static class SavesChecks
         var treeA = Tree(P(a, "user", "save"));
         Require(Saves.Gather(c.Windows, old, () => new[] { "timeLink" }) == null && Directory.Exists(P(a, "user", "save")) && !Directory.Exists(sharedSave),
                 "Not while timeLink runs: the next start tries again.");
+        Directory.CreateDirectory(P(a, "user", "save-work"));
+        var cut = P(a, "user", "save-work", Uid + ".journal");
+        File.WriteAllText(cut, "R option.sav\nE\n");
+        Require(Saves.Gather(c.Windows, old, () => c.Busy) == null && Tree(P(a, "user", "save")) == treeA && !Directory.Exists(sharedSave),
+                "Not while a build has a save to finish.");
+        File.Delete(cut);
         var g = Saves.Gather(c.Windows, old, () => new[] { "Lichii" }, () => when)!;
         Require(g.From == P(a, "user") && !g.WasShared && Tree(sharedSave) == treeA, "The newest save becomes the shared one (an emulator may run).");
         Require(File.ReadAllText(P(c.Windows.TimeLinkUser, "mouse_sens.txt")) == "2.5", "The kept save's own settings come along (mouse_sens.txt).");

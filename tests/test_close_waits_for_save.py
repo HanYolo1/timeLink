@@ -1,7 +1,7 @@
 """Closing the game waits for a file the game is writing, so a save in progress is not cut short (host/nn_fs.c,
 host/hos_relaunch.c, host/control.c).
 
-nn::fs::Commit is nothing here: a save goes straight into its files. Every close (the window's, a restart from the menu
+Every close (the window's, a restart from the menu
 and the control bridge's quit) waits up to 3 s while a file open for writing was written in the last second. The wait in host/nn_fs.c is compiled with a made-up clock and checked:
 
 - nothing open for writing, or a file open for writing but not written for a second: no wait;
@@ -88,25 +88,28 @@ def main():
         wait = close.find("\n    hos_fs_wait_writes();")
         if wait < 0 or wait > close.index("hos_log_flush();") or wait > close.index("ExitProcess("):
             raise SystemExit("closing does not wait for a file the game is writing (%s: %s)" % (path, head))
+        held = close.find("\n    hos_fs_hold_saves();")   # (then for a Commit: what it does is tests/test_fs_save_commit.py's)
+        if held < wait or held > close.index("hos_log_flush();"):
+            raise SystemExit("closing does not wait for a save being committed (%s: %s)" % (path, head))
 
     fs = (ROOT / "host/nn_fs.c").read_text(encoding="utf-8")
     opened = block(fs, "HLE(_ZN2nn2fs8OpenFileEPNS0_10FileHandleEPKci) {")
     if "if (want_write) __atomic_add_fetch(&writes_open, 1, __ATOMIC_RELAXED);" not in opened:
         raise SystemExit("OpenFile does not count a file opened for writing")
-    closed = block(fs, "HLE(_ZN2nn2fs9CloseFileENS0_10FileHandleE) {")
+    closed = block(fs, "static void fs_close_file(Ctx *c, Handle *fh) {")
     if "if (fh->writable) __atomic_sub_fetch(&writes_open, 1, __ATOMIC_RELAXED);" not in closed:
         raise SystemExit("CloseFile does not uncount a file opened for writing")
-    write = block(fs, "HLE(_ZN2nn2fs9WriteFileENS0_10FileHandleElPKvmRKNS0_11WriteOptionE) {")
+    write = block(fs, "static void fs_write_file(Ctx *c, Handle *fh) {")
     at = write.index("WriteFile(fh->h,")
     if "wrote_now();" not in write[:at] or "wrote_now();" not in write[at:]:
         raise SystemExit("WriteFile does not mark a write before and after it")
-    size = block(fs, "HLE(_ZN2nn2fs11SetFileSizeENS0_10FileHandleEl) {")
+    size = block(fs, "static void fs_set_file_size(Ctx *c, Handle *fh) {")
     if "wrote_now();" not in size or size.index("wrote_now();") > size.index("SetEndOfFile("):
         raise SystemExit("SetFileSize does not mark a write")
 
     with tempfile.TemporaryDirectory(prefix="timelink-close-waits-") as temp:
         src, exe = Path(temp) / "close_waits.c", Path(temp) / "close_waits.exe"
-        src.write_text(HARNESS.replace("/* NN_FS_WRITES */", between(fs, "static int writes_open;", "/* ---- mounts")),
+        src.write_text(HARNESS.replace("/* NN_FS_WRITES */", between(fs, "static int writes_open;", "/* (timelink) Then a save being committed")),
                        encoding="utf-8")
         subprocess.run([args.cc, "-std=gnu11", "-O1", "-Wall", "-Wextra", "-Werror", str(src), "-o", str(exe)],
                        check=True, timeout=120)

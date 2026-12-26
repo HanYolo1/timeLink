@@ -59,6 +59,9 @@ The emulator's save is backed up before it's replaced. The launcher doesn't expo
 | Windows | `<game folder>\user\save\` (the game folder is `%USERPROFILE%\Games\timeLink` unless you chose another) | `%LOCALAPPDATA%\timeLink\oot-save-backups` |
 | Linux and Steam Deck | `~/.local/share/timeLink/save/` | `~/.local/share/oot-save-backups` |
 
+The `save-work` folder beside `save` is the game's working copy: the game writes there first, and a finished save then goes
+into `save` whole. Leave it alone, and copy only `save`.
+
 To keep your own copy, copy the save folder while the game is closed. Keep save files private.
 
 ## Undo a copy
