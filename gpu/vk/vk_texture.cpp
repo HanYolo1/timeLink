@@ -4169,7 +4169,7 @@ int64_t texture_frame_ns() { return st_texture_frame_ns.load(std::memory_order_r
 /// since it was finalized): its image holds nothing that memory holds on the console, and a draw that sampled it would take the
 /// memory's contents over its texels (texture_touch). Only a texture of 32 KB or more: a small one shares its pages with what the game
 /// keeps beside it, and a write there says nothing of it. The eviction pass lets such a texture go whatever the budget says.
-/// Ported from Longshot 93bc8a7f (https://git.magicbean.dev/MagicBeanDev/Longshot/pulls/1462), by mooki
+/// Ported from Longshot 93bc8a7f (its pull request 1462), by mooki
 bool finalized_obsolete(const Texture& t) {
     if (!t.released || !t.gpu_written || t.gpu >= (1ull << 40) || t.guest_size < (32ull << 10)) return false;
     static thread_local Ranges written;
