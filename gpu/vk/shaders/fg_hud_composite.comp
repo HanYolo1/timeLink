@@ -1,5 +1,5 @@
 #version 450
-// Frame generation (vk_framegen.cpp fsr3fi_frames): this frame's HUD over a frame AMD FSR 3.1 made (#1565). FSR 3.1 made it
+// Frame generation (vk_framegen.cpp fsr3fi_frames): this frame's HUD over a frame AMD FSR 3.1 made (Longshot's 1565). FSR 3.1 made it
 // from the pictures before the HUD alone (its present given as the HUD-less colour: it lays nothing over it), so it is the
 // scene, moved. Where the HUD's see-through amount is known (shaders/fg_hud_layer.comp: B, the HUD's own colour, and T), the
 // HUD goes over the made frame's own scene, B + T * scene, as the game drew it over its picture: its glows, shadows and faint

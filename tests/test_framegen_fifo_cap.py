@@ -3,7 +3,7 @@
 FIFO shows one frame a refresh. When the game's frame rate times a fixed frame generation multiplier reached the refresh,
 the frames queued (on main in the driver's queue, with the timeline in the sets taken ahead and their refresh slots) and the
 game frame reached the screen later and later: an RTX 5090 at 165 Hz, 3x, 40 to 51 ms after its hand-over on main and 65
-to 82 ms on the timeline (the latency A/B of #1442, RX_VK_FG_LATENCY_LOG).
+to 82 ms on the timeline (the latency A/B of Longshot's 1442, RX_VK_FG_LATENCY_LOG).
 
 - vk_reflex.cpp fifo_min_interval_us gives Reflex's sleep a minimum interval: the multiplier's share of refresh -
   refresh^2/3600 (157.4 a second at 165 Hz, the rate NVIDIA's own Reflex keeps a G-SYNC display under with V-Sync), only
@@ -49,7 +49,7 @@ static bool fg_on = true;
 static int mhz = 165000;
 static FgMaker maker = FgMaker::Dlss;
 bool framegen_on() { return fg_on; }
-static int runtime_most = 0;   /* (DLSS FG's runtime's most + 1, #1486: 0 no cap) */
+static int runtime_most = 0;   /* (DLSS FG's runtime's most + 1, Longshot's 1486: 0 no cap) */
 int framegen_now() { return runtime_most && opts.framegen > runtime_most ? runtime_most : opts.framegen; }
 FgMaker framegen_maker() { return maker; }
 int display_refresh_mhz() { return mhz; }
@@ -71,7 +71,7 @@ int main(int argc, char** argv) {
     mhz = 60000; opts.framegen = 2; CHECK(fifo_min_interval_us() == 33899);   /* 60 Hz: 59 out */
     mhz = 144000; opts.framegen = 3; CHECK(fifo_min_interval_us() == 21702);   /* 144 Hz: 138.2 out */
     mhz = 165000;
-    /* the multiplier as it runs: 8x saved, DLSS FG's runtime at most 6x (#1486), held as 6x */
+    /* the multiplier as it runs: 8x saved, DLSS FG's runtime at most 6x (Longshot's 1486), held as 6x */
     opts.framegen = 8; runtime_most = 6;
     CHECK(fifo_min_interval_us() == (uint32_t)std::ceil(1e6 * 6 / (165.0 - 165.0 * 165.0 / 3600.0)));
     opts.framegen = 3; runtime_most = 0;

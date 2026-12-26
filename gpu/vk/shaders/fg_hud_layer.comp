@@ -1,5 +1,5 @@
 #version 450
-// Frame generation (vk_framegen.cpp hud_source): how see-through each HUD pixel is, for AMD FSR 3.1's made frames (#1565).
+// Frame generation (vk_framegen.cpp hud_source): how see-through each HUD pixel is, for AMD FSR 3.1's made frames (Longshot's 1565).
 // The HUD's soft glows and shadows, its faint icons and the minimap let the scene through: where the game drew its HUD over
 // the picture, the picture as presented is D = B + T * S, the HUD's own colour B over the scene S (the picture before the
 // HUD), T how much of the scene still shows. Laid over a made frame whole, as FSR 3.1's HUD-less mode does, the presented

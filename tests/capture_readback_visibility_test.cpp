@@ -69,7 +69,7 @@ void record_captures() {
     VkImage shot_image{}, made_image{}, log_image{};
     VkBuffer shot_bufs[2] = {VK_NULL_HANDLE, reinterpret_cast<VkBuffer>(&normal)};
     VkBuffer made_buf = reinterpret_cast<VkBuffer>(&made);
-    int64_t presents = 1;
+    int64_t presents = 1; const int made_index = 0;
     // Each block is the actual production copy and the dependency following it.
     { /* NORMAL_COPY */ }
     { /* MADE_COPY */ }
@@ -105,7 +105,7 @@ void read_shot(bool generated, bool owned = false) {
     bool shot = true;
     VkImage made_src = reinterpret_cast<VkImage>(uintptr_t(123));
     uint64_t value = 17;
-    int64_t presents = 1;
+    int64_t presents = 1; const int made_index = 0;
     const char* shots = "private-test";
     /* MADE */
 }

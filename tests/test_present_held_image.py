@@ -1,6 +1,6 @@
-"""A window's image held and never given back makes the swapchain again, so the picture does not freeze for good (#1482).
+"""A window's image held and never given back makes the swapchain again, so the picture does not freeze for good (Longshot's 1482).
 
-Since #1458 an image the system has not given back in 250 ms is held (present_image: the acquire's fence, image_free) and
+Since Longshot's 1458 an image the system has not given back in 250 ms is held (present_image: the acquire's fence, image_free) and
 looked at again, without waiting, at each present; nothing else is presented meanwhile. With frame generation on an RX 9070 XT
 (Windows, full screen) an image held after Alt+Tab was not given back once the game was in front again either: the system
 lets an image go when another is shown, and none was. The game and its sound went on and the picture stayed as it was until
@@ -14,7 +14,7 @@ Windows), with a clock that the frames and the waits move. Each platform's side 
 its own. Checked:
 
 - a hold the system ends itself (the window hidden under a second): no swapchain made again for it;
-- #1482: the window seen again but the held image never let go: the swapchain is made again within 1.5 s of the hold, with
+- Longshot's 1482: the window seen again but the held image never let go: the swapchain is made again within 1.5 s of the hold, with
   the presenter drained and the queue's lock held, and the frames are copied again after it, one each present;
 - the window hidden 20 s: the swapchain made again a few times, further apart each time (at most 4 s), not at every present;
   frames shown within 5 s of the window being seen again;
@@ -97,7 +97,7 @@ struct Lost {};
 [[noreturn]] void device_lost() { throw Lost{}; }
 
 // ---- the presentation engine: an acquire hands an image back at once; its fence is signaled when the engine lets the image
-// go. shown: the window seen, images let go at once. Hidden: kept until engine_lets_go, or never (#1482: only another image
+// go. shown: the window seen, images let go at once. Hidden: kept until engine_lets_go, or never (Longshot's 1482: only another image
 // shown would let it go, and none is) ----
 constexpr int kImages = 4;
 bool shown = true;
@@ -201,7 +201,7 @@ int main() {
     engine_lets_go();
     if (until_copied(100 * kMs) < 0) problem("the held image let go: no copy after it");
     if (remake_tries) problem("a hold the system ended itself within a second made the swapchain again");
-    // 3. #1482: hidden (Alt+Tab), then seen again, the held image never let go
+    // 3. Longshot's 1482: hidden (Alt+Tab), then seen again, the held image never let go
     shown = false;
     const int64_t hold_t0 = now_ns;
     step();
@@ -210,7 +210,7 @@ int main() {
     const int64_t took = until_copied(3000 * kMs);
     if (took < 0)
         problem("the window seen again, its held image never let go: no frame copied in 3 s, the picture frozen until the "
-                "swapchain is made again by hand (F11, #1482)");
+                "swapchain is made again by hand (F11, Longshot's 1482)");
     else {
         if (now_ns - hold_t0 > 1500 * kMs) problem("the swapchain made again more than 1.5 s after the hold began");
         if (remakes != 1) problem("not one swapchain made again for the hold");
@@ -258,7 +258,7 @@ int main() {
 
 # (what it breaks, the source's text, what it is replaced with): each must fail
 BROKEN = [
-    ("no remake for a held image (main before #1482)",
+    ("no remake for a held image (main before Longshot's 1482)",
      "if (held_remake_due(now - held_since, remakes)) {", "if (false) {"),
     ("the remakes not kept further apart",
      "return held_ns >= kHeldRemakeNs << (remakes < 2 ? remakes : 2);", "return held_ns >= kHeldRemakeNs;"),
