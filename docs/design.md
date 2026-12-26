@@ -335,10 +335,25 @@ rate. `tests/test_framegen_fixed_pace.py` runs the timing functions through a mo
    its last one waited for the next set (3x at 60 fps on 240 Hz: 4.2, 4.2 and 8.3 ms), so there a frame goes at its time
    but no sooner than a refresh after the one before was given (`fifo_slot`). `RX_VK_FG_TIMELINE=0` gives the old way
    back, for an A/B.
+   - The game's timeline is the game's thread's presents (`fixed_clock`, the time `present` in `vk_replay.cpp` was
+     called), not the render thread's hand-over of the frame. The hand-over comes after the main thread's signal and the
+     frame's replay, a few milliseconds later and several times less even, and the screen follows whichever the set's
+     times are taken from. So the presents give the intervals and the hand-over's lag after them, smoothed, the phase:
+     the GPU's delay (rule 3) then takes up only how much the lag varies, and stays under a game frame even when the lag
+     is near one. A set whose present is not known is put at its hand-over, the lag kept.
+   - That holds while the game runs at its cap. Below it, the game's thread waits in its present: for the main thread's
+     signal that the frame's data is written, then for room in the render thread's queue. Each present then comes the
+     game's own work after the present before let it go, and sets placed on them take in how both vary. `fixed_clock`
+     smooths how long the thread waited in its present (`game_wait`, from the present's time to its job in the queue,
+     taken in `enqueue`): over 1 ms the sets are at their hand-over, under 0.5 ms they go back on the presents. Without
+     the render thread (`RX_VK_ASYNC=0`) no wait is taken and the sets stay on the presents.
+     `RX_VK_FG_GAME_CLOCK=0` takes the times from the hand-over for an A/B.
 3. **The GPU's delay is fed back only from sets taken as they came** (`pace_delay`, `display_main`'s `as_came`). A set's
    frames are done with the game frame's GPU work, so its times wait for that (`fg.late_ns`). A set whose copies went to the
    GPU late for another reason (no swapchain image free, the display thread busy with the set before) would raise the delay
    by its own lateness, which sends the next set's copies later still: at 4x it ran to a whole game frame.
+   Nor from a set after a long game frame, on the game's timeline or in the hand-overs (`pace_feeds`): it came early or
+   late by that frame, not by the GPU.
 4. **A set presented ahead needs a frame slot per frame of both sets in flight, and two sets' spare swapchain images**
    (`gpu/vk/vk_replay.cpp` `present_slots_for`, `gpu/vk/vk_main.cpp` `create_swapchain`, `present_ahead_wanted`). Each present
    waits for the copy last made in its slot: with fewer slots than a set's frames, its 4th copy waited for its own first
@@ -367,6 +382,9 @@ rate. `tests/test_framegen_fixed_pace.py` runs the timing functions through a mo
    at 2x the one made frame stays, as a set of one frame is not presented ahead. The GPU's delay is fed back against
    the set's first frame whichever frames are shown: a copy takes as long for any of them, and against the first one
    shown 6x ran the delay down to 0, so its frames came due before their copies and a frame more a set was left out.
+   A set on the game's presents whose game frame was due before the render thread handed it over (as with a present held
+   in the replay) is measured from where its hand-over puts that frame, as with `RX_VK_FG_GAME_CLOCK=0`: measured from a
+   time already past it left all its made frames out but one.
    For a G-SYNC or
    FreeSync display, `RX_VK_FG_FIFO_CAP=1` has NVIDIA Reflex's sleep, while frames are made, hold the game to the
    multiplier's share of refresh - refresh²/3600 frames a second (157 at 165 Hz: 52.5 game frames at 3x), as NVIDIA's
