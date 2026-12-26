@@ -12,6 +12,8 @@ bool framegen_on();
 /// and turned it off kept them for the run. They are made again when it is turned on. recorded: this present recorded made frames
 /// (counted as on: framegen_idle.h). Called after framegen_queue, so a set this present filled is the display thread's by then
 void framegen_idle(bool recorded);
+/// (RX_VK_FG_LATENCY_LOG) Before the swapchain is destroyed (retire_swapchain): the log's waits for its presents end first
+void fg_latency_swapchain_gone();
 /// (timelink) Frame generation's setting as it runs: the Insert menu's (opts.framegen: 0 Off, 1 Auto, 2 to 8 a fixed
 /// multiplier), a fixed one at most NVIDIA DLSS Frame Generation's runtime's most made frames + 1 while DLSS-G is to make the
 /// frames (vk_dlss.h dlss_fg_most: 6x on an RTX 50's runtime, 2x on an RTX 40's; that most is 0 otherwise: no cap). Past it
