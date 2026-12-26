@@ -79,6 +79,7 @@ int step_output_choice(int id, int dir) { return id + dir; }
 int output_for_aspect(int) { return opts.output_res; }
 const char* tx_framegen(int) { return ""; }
 const char* hn_framegen(int, int) { return ""; }
+bool framegen_by_dlss_offered() { return true; }   // (the Frame generation by row offers DLSS FG here)
 const char* tx_preset(int) { return ""; }
 const char* hn_preset(int, int) { return ""; }
 const char* tx_fps_cap(int) { return ""; }
