@@ -310,8 +310,9 @@ int main(void) {
 
 
 def host_file_for_test(source):
-    """host/oot_high_fps.c without its includes but the logic's header, for FLAGS_RUNTIME's stand-ins"""
+    """host/oot_high_fps.c's sound part (its start, to the music flags) without its includes but the logic's header, for FLAGS_RUNTIME's stand-ins"""
     keep = ('#include "oot_high_fps.h"',)
+    source = source[:source.index("uint32_t hos_oot_solver_steps(")]   # (the physics, jump and cloth parts have their own checks)
     return "\n".join(line for line in source.split("\n") if not line.startswith("#include") or line in keep)
 
 

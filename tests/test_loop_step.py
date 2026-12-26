@@ -1,4 +1,4 @@
-"""The frozen Zoras stand still above a 60 frame-rate cap (#988).
+"""The frozen Zoras stand still above a 60 frame-rate cap (Longshot's issue 988).
 
 An animation that loops over one frame or less is one pose (the Zoras under the ice in adult Zora's Domain: start 0, end 1). At 60
 fps the clock's step is 1 and every update lands on the same phase. Above a 60 cap the step is the frame's own time (0.36 at 165

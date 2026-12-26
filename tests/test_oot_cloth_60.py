@@ -4,7 +4,7 @@ hos_oot_cloth_solve, nx2/oot_patches.py patch_cloth_solve), with HOS_FPS_CLOTH_6
 The cloth's solve runs as a job on the game's job workers (f_81b47080, under the job runner f_8016b620), once a frame for each
 cloth near the camera, and each solve steps the cloth a 60th of a second whatever the frame (host/oot_high_fps.h). Above 60 fps
 it is solved every frame: at 240 fps four solves where the console makes one, so the cloth runs four times too fast and costs
-four times the CPU. Near King Zora in Zora's Domain that held the frame at about 55 fps under a cap of 240 (issue #1485: the
+four times the CPU. Near King Zora in Zora's Domain that held the frame at about 55 fps under a cap of 240 (Longshot's issue 1485: the
 solve was 45.7 % of the job workers' game code there, about 10.5 ms of CPU a frame). With the gate, a frame whose step is under
 1 (a cap above 60) solves only when the game clock (the double at hos_step_probe + 0xd58, in 60ths of a second) has crossed a
 whole 60th since the frame before: about 60 solves a second, each a 60th, and every job of one frame makes the same choice. A
