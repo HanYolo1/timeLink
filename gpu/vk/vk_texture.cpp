@@ -4186,6 +4186,11 @@ bool finalized_obsolete(const Texture& t) {
     for (const auto& r : written) sum += r.second - r.first;
     return sum * 4 >= t.guest_size * 3;
 }
+/// Set by a submit the driver refused for want of memory (texture_memory_refused, vk_replay.cpp submit_give_back); texture_frame
+/// takes it: every idle staging arena goes, and the reaper's queue with them
+static std::atomic<bool> memory_refused{false};
+void texture_memory_refused() { memory_refused.store(true, std::memory_order_relaxed); }
+
 void texture_frame(uint64_t completed) {
     const TraceTimer timed{st_texture_frame_ns};   // (timeLink: the frame trace's tex_frame_ms)
     upload_frame_report();
@@ -4202,6 +4207,14 @@ void texture_frame(uint64_t completed) {
     completed_value = completed;
     frame_no++;
     drawn_writeback_frame();
+    const bool refused = memory_refused.exchange(false, std::memory_order_relaxed);   // (a submit refused for want of memory since the last)
+    if (refused) {
+        const uint64_t freed = reap_now(~0ull, true) + reap_now(~0ull, false);
+        static int told;
+        if (told++ < 16)
+            logf("vk: a submit was refused for want of memory: the idle staging arenas freed, and %llu MB of the reaper's queue",
+                 (unsigned long long)(freed >> 20));
+    }
     {   // (staging arenas the GPU is done with, beyond 256 MB of them, and any over 64 MB: freed. A scene change stages
         // hundreds of MB to over a GB (the course maps, the terrain's ASTC arrays), and that host memory was kept)
         // (timeLink: 64 on a card of 6 GB or less. On one with resizable BAR the arenas are VRAM: VMA puts a host-visible buffer the GPU
@@ -4219,7 +4232,7 @@ void texture_frame(uint64_t completed) {
             // behind the BAR. A load makes one again. RX_VK_STAGING_IDLE_S=<n>: that long, 0: kept)
             static const int64_t idle_s = getenv("RX_VK_STAGING_IDLE_S") ? atoll(getenv("RX_VK_STAGING_IDLE_S")) : 30;
             const bool stale = idle_s && std::chrono::steady_clock::now() - it->used_at > std::chrono::seconds(idle_s);
-            if (idle && (it->size > kArena || kept + it->size > keep || stale)) {
+            if (idle && (it->size > kArena || kept + it->size > keep || stale || refused)) {
                 destroy_buffer(it->buffer, it->allocation);
                 it = arenas.erase(it);
                 continue;
