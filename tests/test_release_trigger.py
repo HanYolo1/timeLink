@@ -57,6 +57,27 @@ class Trigger(unittest.TestCase):
                          "the manual run offers a nightly input")
 
 
+class LeastPrivilege(unittest.TestCase):
+    def test_only_the_publish_job_can_write(self):
+        """The version and build jobs run compilers and downloaded tools: a token that can publish stays out of them."""
+        body = text()
+        top = re.search(r"(?m)^permissions:\n((?:  .*\n)+)", body)
+        self.assertIsNotNone(top, "release.yml sets the token's permissions for every job")
+        self.assertEqual(top.group(1).split(), ["contents:", "read"])
+        jobs = dict(re.findall(r"(?ms)^  (\w+):\n(.*?)(?=^  \w+:\n|\Z)", body[body.index("\njobs:\n") + 7:]))
+        self.assertIn("publish", jobs)
+        self.assertRegex(jobs.pop("publish"), r"(?m)^    permissions:\n      contents: write\n")
+        for name, job in jobs.items():
+            self.assertNotRegex(job, r"(?m)^    permissions:", "%s asks for more than the workflow's read" % name)
+
+    def test_every_action_is_pinned_to_a_commit(self):
+        """A tag can be moved to other code; a commit cannot."""
+        for path in sorted(WORKFLOW.parent.glob("*.yml")):
+            for used in re.findall(r"(?m)^\s*(?:- )?uses:\s*(\S+)", path.read_text(encoding="utf-8")):
+                if not used.startswith("./"):
+                    self.assertRegex(used, r"@[0-9a-f]{40}$", "%s: %s is not pinned" % (path.name, used))
+
+
 class ManualRun(unittest.TestCase):
     def test_the_input_is_read_through_env(self):
         """A `${{ }}` inside a bash test is a string, and empty on a tag push: it would read as "no nightly" and skip
