@@ -91,6 +91,9 @@
   "Could not reach GitHub: updates were not checked.": "GitHub に接続できなかったため、アップデートを確認できませんでした。",
   "Could not check for updates: {0}": "アップデートを確認できませんでした: {0}",
   "Everything is up to date, the launcher too. Checked at {0}.": "ランチャーも含め、すべて最新です。{0} に確認しました。",
+  "A nightly is available": "Nightly があります",
+  "{0} is untested. It is built as a separate version, and shares your saves.": "{0} は未テストです。別のバージョンとしてビルドされ、セーブデータは共有されます。",
+  "Build it…": "ビルド…",
   "Not found": "見つかりません",
   "It follows the launcher until you pick one in Settings.": "設定で選ぶまでは、ランチャーと同じチャンネルになります。",
   "Stable": "安定版",
@@ -98,7 +101,7 @@
   "Release candidate": "リリース候補",
   "The next version, to try before it is released.": "リリース前に試せる、次のバージョンです。",
   "Nightly": "Nightly",
-  "The newest development build, with every change of the day.": "その日の変更がすべて入った、最新の開発ビルドです。",
+  "The newest changes, untested.": "最新の変更が入った、未テストのビルドです。",
   "Continue": "続ける",
   "Rebuild {0}": "{0} を再ビルド",
   "Continue with {0}": "{0} で続ける",
@@ -317,6 +320,12 @@
   "{0} {1} {2}": "{2}年{1}{0}日",
   "today": "今日",
   "yesterday": "昨日",
+  "{0} days ago": {
+    "other": "{0} 日前"
+  },
+  "{0} weeks ago": {
+    "other": "{0} 週間前"
+  },
   "No saves yet": "セーブデータはまだありません",
   "{0} slots, saved {1}": {
     "other": "{0} スロット、{1} にセーブ"
@@ -478,6 +487,7 @@
   "Free up space": "空き容量を増やす",
   "Freeing…": "解放中…",
   "Check for updates when the launcher starts": "ランチャーの起動時にアップデートを確認する",
+  "Show on the home when a nightly is available (untested)": "Nightly（未テスト）があるときにホームに表示する",
   "Stop the build?": "ビルドを停止しますか？",
   "Keep building": "ビルドを続ける",
   "Stop the build": "ビルドを停止",

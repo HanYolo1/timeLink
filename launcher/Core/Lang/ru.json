@@ -97,6 +97,9 @@
   "Could not reach GitHub: updates were not checked.": "Нет связи с GitHub: обновления не проверены.",
   "Could not check for updates: {0}": "Не удалось проверить обновления: {0}",
   "Everything is up to date, the launcher too. Checked at {0}.": "Всё актуально, включая лаунчер. Проверено в {0}.",
+  "A nightly is available": "Доступна сборка Nightly",
+  "{0} is untested. It is built as a separate version, and shares your saves.": "{0} не протестирована. Она собирается как отдельная версия и использует те же сохранения.",
+  "Build it…": "Собрать…",
   "Not found": "Не найдено",
   "It follows the launcher until you pick one in Settings.": "Совпадает с каналом лаунчера, пока вы не выберете другой в настройках.",
   "Stable": "Стабильный",
@@ -104,7 +107,7 @@
   "Release candidate": "Релиз-кандидат",
   "The next version, to try before it is released.": "Следующая версия, чтобы попробовать её до выхода.",
   "Nightly": "Nightly",
-  "The newest development build, with every change of the day.": "Самая свежая сборка для разработки со всеми изменениями за день.",
+  "The newest changes, untested.": "Самые свежие изменения, без тестирования.",
   "Continue": "Продолжить",
   "Rebuild {0}": "Пересобрать {0}",
   "Continue with {0}": "Продолжить с {0}",
@@ -347,6 +350,18 @@
   "{0} {1} {2}": "{0} {1} {2} г.",
   "today": "сегодня",
   "yesterday": "вчера",
+  "{0} days ago": {
+    "one": "{0} день назад",
+    "few": "{0} дня назад",
+    "many": "{0} дней назад",
+    "other": "{0} дня назад"
+  },
+  "{0} weeks ago": {
+    "one": "{0} неделю назад",
+    "few": "{0} недели назад",
+    "many": "{0} недель назад",
+    "other": "{0} недели назад"
+  },
   "No saves yet": "Сохранений пока нет",
   "{0} slots, saved {1}": {
     "one": "{0} слот, сохранено {1}",
@@ -520,6 +535,7 @@
   "Free up space": "Освободить место",
   "Freeing…": "Освобождение…",
   "Check for updates when the launcher starts": "Проверять обновления при запуске лаунчера",
+  "Show on the home when a nightly is available (untested)": "Показывать на главном экране, когда доступна сборка Nightly (не протестирована)",
   "Stop the build?": "Остановить сборку?",
   "Keep building": "Продолжить сборку",
   "Stop the build": "Остановить сборку",

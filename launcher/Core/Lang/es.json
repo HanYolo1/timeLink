@@ -95,6 +95,9 @@
   "Could not reach GitHub: updates were not checked.": "No se ha podido conectar con GitHub: no se han buscado actualizaciones.",
   "Could not check for updates: {0}": "No se han podido buscar actualizaciones: {0}",
   "Everything is up to date, the launcher too. Checked at {0}.": "Todo está al día, también el launcher. Comprobado a las {0}.",
+  "A nightly is available": "Hay una Nightly disponible",
+  "{0} is untested. It is built as a separate version, and shares your saves.": "{0} no está probada. Se compila como una versión aparte y comparte tus partidas.",
+  "Build it…": "Compilarla…",
   "Not found": "No encontrado",
   "It follows the launcher until you pick one in Settings.": "Sigue al launcher hasta que elijas uno en Ajustes.",
   "Stable": "Estable",
@@ -102,7 +105,7 @@
   "Release candidate": "Versión candidata",
   "The next version, to try before it is released.": "La próxima versión, para probarla antes de que salga.",
   "Nightly": "Nightly",
-  "The newest development build, with every change of the day.": "La compilación de desarrollo más reciente, con todos los cambios del día.",
+  "The newest changes, untested.": "Los cambios más recientes, sin probar.",
   "Continue": "Continuar",
   "Rebuild {0}": "Recompilar {0}",
   "Continue with {0}": "Continuar con {0}",
@@ -337,6 +340,16 @@
   "{0} {1} {2}": "{0} {1} {2}",
   "today": "hoy",
   "yesterday": "ayer",
+  "{0} days ago": {
+    "one": "hace {0} día",
+    "many": "hace {0} de días",
+    "other": "hace {0} días"
+  },
+  "{0} weeks ago": {
+    "one": "hace {0} semana",
+    "many": "hace {0} de semanas",
+    "other": "hace {0} semanas"
+  },
   "No saves yet": "Aún no hay partidas",
   "{0} slots, saved {1}": {
     "one": "1 ranura, guardada {1}",
@@ -506,6 +519,7 @@
   "Free up space": "Liberar espacio",
   "Freeing…": "Liberando…",
   "Check for updates when the launcher starts": "Buscar actualizaciones al iniciar el launcher",
+  "Show on the home when a nightly is available (untested)": "Mostrar en el inicio cuando haya una Nightly disponible (sin probar)",
   "Stop the build?": "¿Detener la compilación?",
   "Keep building": "Seguir compilando",
   "Stop the build": "Detener la compilación",

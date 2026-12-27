@@ -95,6 +95,9 @@
   "Could not reach GitHub: updates were not checked.": "Não foi possível acessar GitHub: as atualizações não foram verificadas.",
   "Could not check for updates: {0}": "Não foi possível procurar atualizações: {0}",
   "Everything is up to date, the launcher too. Checked at {0}.": "Tudo está atualizado, inclusive o launcher. Verificado às {0}.",
+  "A nightly is available": "Há uma Nightly disponível",
+  "{0} is untested. It is built as a separate version, and shares your saves.": "{0} não foi testada. Ela é compilada como uma versão separada e compartilha seus jogos salvos.",
+  "Build it…": "Compilar…",
   "Not found": "Não encontrado",
   "It follows the launcher until you pick one in Settings.": "Segue o launcher até você escolher um em Configurações.",
   "Stable": "Estável",
@@ -102,7 +105,7 @@
   "Release candidate": "Versão candidata",
   "The next version, to try before it is released.": "A próxima versão, para experimentar antes do lançamento.",
   "Nightly": "Nightly",
-  "The newest development build, with every change of the day.": "A compilação de desenvolvimento mais recente, com todas as mudanças do dia.",
+  "The newest changes, untested.": "As mudanças mais recentes, não testadas.",
   "Continue": "Continuar",
   "Rebuild {0}": "Recompilar {0}",
   "Continue with {0}": "Continuar com {0}",
@@ -337,6 +340,16 @@
   "{0} {1} {2}": "{0} de {1} de {2}",
   "today": "hoje",
   "yesterday": "ontem",
+  "{0} days ago": {
+    "one": "há {0} dia",
+    "many": "há {0} de dias",
+    "other": "há {0} dias"
+  },
+  "{0} weeks ago": {
+    "one": "há {0} semana",
+    "many": "há {0} de semanas",
+    "other": "há {0} semanas"
+  },
   "No saves yet": "Nenhum jogo salvo ainda",
   "{0} slots, saved {1}": {
     "one": "{0} slot, salvo {1}",
@@ -506,6 +519,7 @@
   "Free up space": "Liberar espaço",
   "Freeing…": "Liberando…",
   "Check for updates when the launcher starts": "Procurar atualizações ao iniciar o launcher",
+  "Show on the home when a nightly is available (untested)": "Mostrar na tela inicial quando houver uma Nightly disponível (não testada)",
   "Stop the build?": "Interromper a compilação?",
   "Keep building": "Continuar compilando",
   "Stop the build": "Interromper a compilação",
