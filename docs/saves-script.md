@@ -79,7 +79,8 @@ Every copy:
 
 When timeLink (or, for `export hookshot`, Hookshot) has no save yet, the copy makes its save folder: on Linux in the data
 folder, on Windows in the game folder, which has to exist. An emulator has to have been started and saved in once, so
-that its own folder exists.
+that its own folder exists. `export --to` a plain folder that holds no save makes a `timeLink save` folder in it, and the
+next export there replaces that one.
 
 ## From Hookshot
 

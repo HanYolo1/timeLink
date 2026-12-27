@@ -223,6 +223,31 @@ public static class Saves
                               $"start the game in {program.Display} once and save, or choose its folder.");
     }
 
+    /// The folder an export makes in a chosen folder that holds no save (oot_saves.NEW_EXPORT)
+    public const string NewExport = "timeLink save";
+
+    /// oot_saves.takes_new_save: a plain folder, where an export may make a save of its own. Not an emulator's data folder (the
+    /// save has to go where the emulator looks, which it makes itself) and not a folder inside a save
+    static bool TakesNewSave(string folder)
+    {
+        var at = Real(folder);
+        if (new[] { new[] { "nand" }, new[] { "user", "nand" }, new[] { "profile", "save" } }.Any(p => Walk(at, p, "").Any())) return false;
+        for (; ; at = Up(at))
+        {
+            if (IsSaveFolder(at) || Base(at).Equals("nand", StringComparison.OrdinalIgnoreCase)) return false;
+            if (Up(at) == at) return true;
+        }
+    }
+
+    /// oot_saves.side, for an export into a chosen folder: the save it holds, or a new folder in it when it holds none, so that
+    /// nothing else there is touched (Find finds it there again, for the next export or an import)
+    public static SaveProfile ExportTarget(string folder, string name, SaveEnvironment env, string? profile = null)
+    {
+        if (Directory.Exists(folder) && Find(folder).Count == 0 && TakesNewSave(folder))
+            return new SaveProfile(NewExport, System.IO.Path.Combine(System.IO.Path.GetFullPath(folder), NewExport));
+        return Pick(Locate(Folder, folder, env).Profiles, name, profile);
+    }
+
     /// oot_saves.pick: the one profile, or the one asked for; several and none asked for is an error that lists them
     public static SaveProfile Pick(IReadOnlyList<SaveProfile> found, string name, string? wanted = null)
     {
@@ -569,14 +594,14 @@ public static class Saves
 
     /// Import (an emulator's save into timeLink) and export (timeLink's save into an emulator), as oot_saves.run picks the two sides:
     /// timeLink's one profile, the emulator's (profile: when it has several); folder: the emulator's folder instead of where it is
-    /// looked for (a portable user folder, NX2navi's game folder, any folder holding a save)
+    /// looked for (a portable user folder, NX2navi's game folder, any folder holding a save; an export also takes a folder with none)
     public static SaveCopy ImportExport(bool import, SaveProgram other, string? folder, SaveEnvironment env, string? profile = null,
                                         bool keepSettings = false, bool dryRun = false, bool force = false, string? backupRoot = null,
                                         Func<IReadOnlyList<string>>? running = null, Func<DateTime>? now = null)
     {
         var build = Shared(env);
-        var em = Locate(other, folder, env).Profiles;
-        var emulator = Pick(em, other.Display, profile);
+        var emulator = !import && other == Folder && folder != null ? ExportTarget(folder, other.Display, env, profile)
+            : Pick(Locate(other, folder, env).Profiles, other.Display, profile);
         if (!import && !build.Found) throw new SaveFailure((build.Problem ?? "No timeLink save found.") + " Start timeLink once and save first.");
         var hs = import ? ImportTarget(env) : Pick(build.Profiles, "timeLink").Path;
         var (src, dst) = import ? (emulator.Path, hs) : (hs, emulator.Path);
