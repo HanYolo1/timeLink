@@ -67,7 +67,7 @@
   "The launcher could not update itself: {0}": "Der Launcher konnte sich nicht aktualisieren: {0}",
   "not built: its game is missing": "nicht gebaut: das Spiel fehlt",
   "Your default version. {0}.": "Deine Standardversion. {0}.",
-  "{0} is out on the {1} channel.": "{0} ist im Kanal {1} erschienen.",
+  "Game update available: {0}": "Spiel-Update verfügbar: {0}",
   "{0} versions use {1} in {2}.": {
     "one": "1 Version belegt {1} in {2}.",
     "other": "{0} Versionen belegen {1} in {2}."

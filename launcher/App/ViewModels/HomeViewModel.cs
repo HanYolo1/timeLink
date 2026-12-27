@@ -42,7 +42,9 @@ public sealed class BuildItemViewModel : ViewModelBase
     public bool IsBuilt { get; }
     public string? Update { get; }
     public bool HasUpdate => Update != null;
-    public string UpdateLine => Update == null ? "" : Tr.F("{0} is out", Versions.Shown(Update));
+    public string UpdateLine => Update == null ? "" : Tr.F("{0} is out", Versions.ShownShort(Update));
+    /// Its update on its row; the default's is beside Play only (HomeViewModel.HeroHasUpdate), so the same one is not there twice
+    public bool ShowUpdate => HasUpdate && !IsDefault;
 
     /// "Built 3 Nov, 38.4 GB" (no saves count: every build shares them)
     public string Meta
@@ -69,8 +71,8 @@ public sealed class BuildItemViewModel : ViewModelBase
     public bool ShowOtherActions => selected && !IsDefault;
     public bool ShowDefaultNote => selected && IsDefault;
     public bool ShowRing => !IsDefault;
-    public bool ShowMeta => !HasUpdate && !IsDeleting;
-    public bool ShowUpdateLine => HasUpdate && !IsDeleting;
+    public bool ShowMeta => !ShowUpdate && !IsDeleting;
+    public bool ShowUpdateLine => ShowUpdate && !IsDeleting;
     public string DeletingText => Tr.F("Deleting {0}…", Version);
     public bool IsFirst { get; set; }
     public Avalonia.Thickness Separator => IsFirst ? default : new Avalonia.Thickness(0, 1, 0, 0);
@@ -204,7 +206,8 @@ public sealed class HomeViewModel : ViewModelBase
 
     public string HeroSaves => Default is { } d ? SaveText.Short(d.Saves, DateTime.Now) : "";
     public bool HeroHasUpdate => Default?.HasUpdate == true;
-    public string HeroUpdate => Default is { Update: { } u } d ? Tr.F("{0} is out on the {1} channel.", u, ChannelPickerViewModel.NameOf(d.Channel)) : "";
+    /// Says it is the game's: the launcher's own update has its banner on top
+    public string HeroUpdate => Default?.Update is { } u ? Tr.F("Game update available: {0}", Versions.ShownShort(u)) : "";
 
     /// "3 versions use 116.7 GB in D:\Games\timeLink."
     public string Footer

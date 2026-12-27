@@ -67,7 +67,7 @@
   "The launcher could not update itself: {0}": "런처를 업데이트하지 못했습니다: {0}",
   "not built: its game is missing": "빌드 안 됨: 게임이 없습니다",
   "Your default version. {0}.": "기본 버전입니다. {0}.",
-  "{0} is out on the {1} channel.": "{1} 채널에 {0}이(가) 나왔습니다.",
+  "Game update available: {0}": "게임 업데이트가 있습니다: {0}",
   "{0} versions use {1} in {2}.": {
     "other": "버전 {0}개가 {2}에서 {1}을(를) 사용합니다."
   },

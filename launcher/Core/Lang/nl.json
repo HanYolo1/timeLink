@@ -67,7 +67,7 @@
   "The launcher could not update itself: {0}": "De launcher kon zichzelf niet bijwerken: {0}",
   "not built: its game is missing": "niet gebouwd: het spel ontbreekt",
   "Your default version. {0}.": "Je standaardversie. {0}.",
-  "{0} is out on the {1} channel.": "{0} is uit op het kanaal {1}.",
+  "Game update available: {0}": "Game-update beschikbaar: {0}",
   "{0} versions use {1} in {2}.": {
     "one": "1 versie gebruikt {1} in {2}.",
     "other": "{0} versies gebruiken {1} in {2}."
