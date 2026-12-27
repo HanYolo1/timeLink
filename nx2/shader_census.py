@@ -22,6 +22,7 @@ where the control section follows its own stage record).
 """
 import argparse
 import collections
+import contextlib
 import hashlib
 import os
 import re
@@ -33,6 +34,7 @@ CONTROL_MAGIC = b"\x34\x12\x76\x98"
 ZSTD = b"\x28\xb5\x2f\xfd"
 # the stages a variation's program points at (a 0 offset: none), as far as the structure reaches
 SLOTS = (8, 16, 24, 32, 40, 48, 56, 64, 72)
+INCOMPLETE = 3   # (the exit status of a list written without the files or containers that did not read; make_game.py's too)
 
 
 def dictionaries(romfs, zs):
@@ -235,6 +237,24 @@ def blobs(data, dicts, zs):
         yield data
 
 
+def write_list(out, programs, stage_list):
+    """The list, whole or not at all: written beside out, then put in its place. A build stopped while it was written left a
+    list cut short in the game folder, which the game does not read (seed_open)"""
+    new = out + ".new"
+    try:
+        with open(new, "wb") as f:
+            f.write(b"HKSEED01" + struct.pack("<II", len(programs), len(stage_list)))
+            for key, stage, control, code in stage_list:
+                f.write(struct.pack("<QIII", key, stage, len(control), len(code)) + control + code)
+            for ids in programs:
+                f.write(struct.pack("<I%dI" % len(ids), len(ids), *ids))
+        os.replace(new, out)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            os.remove(new)
+        raise
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     p.add_argument("romfs")
@@ -246,6 +266,7 @@ def main():
     stage_index, stage_list, programs, seen = {}, [], [], set()
     started = time.time()
     effect = collections.Counter()
+    skipped = 0   # (files and containers that did not read)
     for path in archives(a.romfs):
         made, found = 0, []
         try:   # (a file or container this doesn't read is told and skipped)
@@ -253,8 +274,10 @@ def main():
                 try:
                     found += list(programs_in(data, stats))
                 except Exception as e:
+                    skipped += 1
                     print("%-64s container %d %r skipped: %s" % (os.path.basename(path)[:64], k, data[:4], e), flush=True)
         except Exception as e:
+            skipped += 1
             print("%-64s skipped: %s" % (os.path.basename(path)[:64], e), flush=True)
         for stages in found:
             ids = []
@@ -285,13 +308,9 @@ def main():
     print("by stages:", kinds.most_common(12))
     print("slots:", sorted(stats.items()))
     if a.out:
-        with open(a.out, "wb") as f:
-            f.write(b"HKSEED01" + struct.pack("<II", len(programs), len(stage_list)))
-            for key, stage, control, code in stage_list:
-                f.write(struct.pack("<QIII", key, stage, len(control), len(code)) + control + code)
-            for ids in programs:
-                f.write(struct.pack("<I%dI" % len(ids), len(ids), *ids))
+        write_list(a.out, programs, stage_list)
         print("wrote", a.out, os.path.getsize(a.out) >> 20, "MB")
+    return INCOMPLETE if skipped else 0
 
 
 if __name__ == "__main__":

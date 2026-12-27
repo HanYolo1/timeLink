@@ -41,6 +41,8 @@ class PipelineNotesOpenTests(unittest.TestCase):
         self.assertIn("while (fread(rec.get(), sizeof(PipeNote), 1, f) == 1) noted.insert(rec->key);", open_)
         self.assertNotIn("at += sizeof(PipeNote)", open_)   # (no seek a record)
         self.assertIn('note_file = fopen(path.c_str(), same ? "ab" : "wb");', open_)
+        # (a note cut short by a game that ended while it wrote it goes first: the ones added after it were read from the wrong place)
+        self.assertLess(open_.index("if (same) drop_cut_record(path, 16, (int64_t)sizeof(PipeNote));"), open_.index("note_file = fopen("))
 
     def test_state_record_opens_through_the_shared_function(self):
         record = block(self.draw, "void state_record(const Program& p, const NvnState& s, const Targets& at, VkPrimitiveTopology topo, const uint8_t color_types[8]) {")
