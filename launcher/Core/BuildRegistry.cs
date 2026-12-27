@@ -20,6 +20,10 @@ public sealed class BuildEntry
     public string? Exefs { get; set; }
     public bool? Dlss { get; set; }
     public bool? Fsr { get; set; }
+    /// How long this build's shaders took to prepare, in seconds (null: left to the first start, or built before this was kept),
+    /// and the CPU threads it was built with: the next build's forecast (StageForecast)
+    public double? ShadersSeconds { get; set; }
+    public int? Threads { get; set; }
     /// Its folder's size in bytes when it was last measured; null: not yet
     public long? Bytes { get; set; }
 }

@@ -96,7 +96,8 @@ public static class MakeGameRun
 /// Ryzen 9 7900X, 24 threads, and an RTX 3090: timeLink's docs/development.md, "Build times"; measure again when the build
 /// changes) and scaled by this PC's threads for the stages that use every thread (the lift, the compile, the shaders). The
 /// others read and write files and keep the measured time. A thread past the cores is worth less than a core, so the scale
-/// goes as (24 / threads)^0.85 rather than in step: 8 threads about 2.5 times as long, 32 about 0.8
+/// goes as (24 / threads)^0.85 rather than in step: 8 threads about 2.5 times as long, 32 about 0.8. A PC that has built before
+/// has its own times: StageForecast
 public static class BuildForecast
 {
     public const int ReferenceThreads = 24;
@@ -110,18 +111,23 @@ public static class BuildForecast
     public static double Seconds(string stage, int threads)
     {
         if (!Reference.TryGetValue(stage, out var r)) return 0;
-        return r.Parallel ? r.Seconds * Math.Pow(ReferenceThreads / (double)Math.Clamp(threads, 1, 256), 0.85) : r.Seconds;
+        return r.Parallel ? r.Seconds * ThreadScale(threads, ReferenceThreads) : r.Seconds;
     }
+
+    /// How much longer a stage that uses every thread takes with this many threads than with from
+    public static double ThreadScale(int threads, int from) => Math.Pow(Math.Clamp(from, 1, 256) / (double)Math.Clamp(threads, 1, 256), 0.85);
+
+    public static IEnumerable<string> Stages(bool download, bool shaders) =>
+        new[] { "download", "read", "lift", "compile", "finish", MakeGameProtocol.ShadersStage }
+            .Where(id => (download || id != "download") && (shaders || id != MakeGameProtocol.ShadersStage));
 
     /// The whole build's seconds: download, the tools' download first; shaders, the shaders prepared now
     public static double Total(bool download, bool shaders, int threads) =>
-        new[] { "download", "read", "lift", "compile", "finish", MakeGameProtocol.ShadersStage }
-            .Where(id => (download || id != "download") && (shaders || id != MakeGameProtocol.ShadersStage))
-            .Sum(id => Seconds(id, threads));
+        Stages(download, shaders).Sum(id => Seconds(id, threads));
 }
 
 /// A build's times: how long each stage took (or has run), and how long the whole build has left, from BuildProgress and a clock.
-/// Before the build has gone far, the time left is BuildForecast's for this PC. As stages end, it learns this PC's pace: the
+/// Before the build has gone far, the time left is the forecast's (StageForecast: this PC's earlier builds). As stages end, it learns this PC's pace: the
 /// stages still to come are the forecast scaled by how long the finished stages took against theirs (a stage that kept an
 /// earlier build's work, BuildStage.Kept, says nothing of the pace and is left out). A running stage counts down from the rate
 /// its own progress moves at, from when it began to move (the read's progress is only its last check, after minutes of
@@ -132,14 +138,16 @@ public sealed class BuildClock
     readonly Dictionary<string, TimeSpan> started = new();
     readonly Dictionary<string, TimeSpan> took = new();
     readonly Dictionary<string, TimeSpan> still = new();   // (a running stage's last moment at no progress: its progress moves from there)
-    readonly int threads;
+    readonly StageForecast forecast;
     TimeSpan begun = TimeSpan.MinValue;
     TimeSpan last;
     int etaLines;
     TimeSpan etaAt;
 
     /// threads: the CPU threads the build may use (0: this PC's)
-    public BuildClock(int threads = 0) => this.threads = threads > 0 ? threads : SystemInfo.Threads();
+    public BuildClock(int threads = 0) : this(new StageForecast(threads > 0 ? threads : SystemInfo.Threads())) { }
+
+    public BuildClock(StageForecast forecast) => this.forecast = forecast;
 
     static double Fraction(BuildProgress p, BuildStage s) => s.Weight > 0 ? Math.Clamp((p.Overall - s.Start) / s.Weight, 0, 1) : 0;
 
@@ -173,15 +181,23 @@ public sealed class BuildClock
     /// 1 until 30 forecast seconds have finished; kept within 0.25..4
     public double Pace(BuildProgress p)
     {
-        double actual = 0, forecast = 0;
+        double actual = 0, foreseen = 0;
         foreach (var s in p.Stages)
         {
             if (s.State != StageState.Done || s.Id == "download" || s.Kept || !took.TryGetValue(s.Id, out var t)) continue;
             actual += t.TotalSeconds;
-            forecast += BuildForecast.Seconds(s.Id, threads);
+            foreseen += forecast.Full(s.Id);
         }
-        return forecast >= 30 ? Math.Clamp(actual / forecast, 0.25, 4) : 1;
+        return foreseen >= 30 ? Math.Clamp(actual / foreseen, 0.25, 4) : 1;
     }
+
+    /// A stage's forecast in all. One that was to keep the last build's work and has run past that is doing all of it after all
+    double Expected(BuildStage s) =>
+        forecast.Keeps(s.Id) && s.Id != "compile" && s.State == StageState.Running && !s.Kept && Of(s.Id)?.TotalSeconds > forecast.Seconds(s.Id) * 2
+            ? forecast.Full(s.Id) : forecast.Seconds(s.Id);
+
+    /// The compile's time left by build.py's last @@eta, less the time since it said it; 0 once it has run out, or before it says
+    double Countdown(BuildProgress p) => p.Eta is double eta ? Math.Max(0, eta - (last - etaAt).TotalSeconds) : 0;
 
     /// The seconds left
     public double? SecondsLeft(BuildProgress p)
@@ -192,7 +208,7 @@ public sealed class BuildClock
         foreach (var s in p.Stages)
         {
             if (s.State is StageState.Done or StageState.Skipped) continue;
-            var expected = BuildForecast.Seconds(s.Id, threads) * pace;
+            var expected = Expected(s) * pace;
             if (s.State != StageState.Running)
             {
                 left += expected;
@@ -202,7 +218,7 @@ public sealed class BuildClock
             var fraction = Fraction(p, s);
             // (the compile: build.py's @@eta less the time since it said it. Run out (the link after the last file, or a PC slower
             // than the times it knows), the compile's own progress says the rest)
-            var countdown = s.Id == "compile" && p.Eta is double eta ? eta - (last - etaAt).TotalSeconds : 0;
+            var countdown = s.Id == "compile" ? Countdown(p) : 0;
             // (the compile's progress counts its files' work from its start, the first file ending minutes in; the other stages'
             // progress covers their last part, from when it began to move)
             var moving = s.Id != "compile" && still.TryGetValue(s.Id, out var from) ? (last - from).TotalSeconds : ran;
@@ -214,8 +230,17 @@ public sealed class BuildClock
         return left;
     }
 
-    /// A stage that has not started, or is running: about how long it takes in all on this PC, at the pace so far
-    public double? Estimate(BuildProgress p, BuildStage stage) => BuildForecast.Seconds(stage.Id, threads) * Pace(p);
+    /// A stage that has not started, or is running: about how long it takes in all on this PC, at the pace so far. The compile, once
+    /// build.py has said which files it rebuilds: what it has run and what they have left
+    public double? Estimate(BuildProgress p, BuildStage stage)
+    {
+        if (stage.Id == "compile" && stage.State == StageState.Running && p.Eta != null)
+        {
+            var ran = Of(stage.Id)?.TotalSeconds ?? 0;
+            return ran + Countdown(p);
+        }
+        return Expected(stage) * Pace(p);
+    }
 }
 
 /// Times and sizes as the window writes them
