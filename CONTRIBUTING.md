@@ -54,6 +54,9 @@ Five minutes, then a first build.
    python -I -B tests/run_all.py
    ```
 
+   In a `--depth 1` clone, `tests/test_release_anchor.py` skips the checks that need the history;
+   `git fetch --unshallow --tags` runs them.
+
 3. **Build the game** from your own dump: [Development setup](#development-setup) below, then [Building](#building).
 
 Then open an issue if you find something broken, and say what you are working on so it is not duplicated.

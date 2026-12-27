@@ -272,6 +272,27 @@ class Pack(unittest.TestCase):
             tools.unpack(str(self.dir / "evil.zip"), "t", str(self.dir / "t"))
         self.assertFalse((self.dir / "t").exists())
 
+    def refused(self, members):
+        """An archive of (name, link target or None) members is refused, and nothing of it is left"""
+        with zipfile.ZipFile(self.dir / "bad.zip", "w") as z:
+            for name, target in members:
+                info = zipfile.ZipInfo(name)
+                info.create_system, info.external_attr = 3, (0o100644 if target is None else 0o120777) << 16
+                z.writestr(info, target or "x")
+        with self.assertRaises(SystemExit, msg=members):
+            tools.unpack(str(self.dir / "bad.zip"), "t", str(self.dir / "t"))
+        self.assertFalse((self.dir / "t").exists() or (self.dir / "t.part").exists(), members)
+
+    def test_nothing_is_unpacked_through_a_link(self):
+        # (p/q/d is z: a link made at p/q/d/x lies in z, where its three ".." leave the folder)
+        folder = [("t/z/k", None), ("t/p/q/d", "../../z")]
+        self.refused(folder + [("t/p/q/d/x", "../../../w")])
+        self.refused(folder + [("t/p/q/d/f", None)])
+
+    def test_a_name_that_is_not_plain_is_refused(self):
+        for name in ("t/a\\..\\b", "t/C:b", "t//b", "t/./b", "t/a/../b"):
+            self.refused([(name, None)])
+
 
 class Assemble(unittest.TestCase):
     def setUp(self):

@@ -235,6 +235,23 @@ def unpack(archive, prefix, dest):
     return n
 
 
+def name_ok(rel):
+    """A member's name inside the folder: "/" between its parts, none empty, "." or "..", no drive or backslash (as the
+    launcher's Toolchains.ZipName)"""
+    return "\\" not in rel and ":" not in rel and all(p not in ("", ".", "..") for p in rel.split("/"))
+
+
+def through_link(root, rel):
+    """Whether a folder of rel's, under root, is a link: a member written through one lands elsewhere, and a link made there
+    is checked against the wrong folder (as the launcher's Toolchains.EnsureParent)"""
+    at = root
+    for part in rel.split("/")[:-1]:
+        at = os.path.join(at, part)
+        if os.path.islink(at):
+            return True
+    return False
+
+
 def _unpack_into(archive, lead, tmp):
     root = os.path.realpath(tmp)
     n = 0
@@ -243,8 +260,12 @@ def _unpack_into(archive, lead, tmp):
             if m.is_dir() or not m.filename.startswith(lead):
                 continue
             rel = m.filename[len(lead):]
+            if not name_ok(rel):
+                fail("%s: %s is not a name inside the folder" % (archive, m.filename))
+            if through_link(tmp, rel):
+                fail("%s: %s goes through a link" % (archive, m.filename))
             out = os.path.join(tmp, *rel.split("/"))
-            if ".." in rel.split("/") or os.path.commonpath([os.path.realpath(os.path.dirname(out)), root]) != root \
+            if os.path.commonpath([os.path.realpath(os.path.dirname(out)), root]) != root \
                     or os.path.lexists(out):
                 fail("%s: %s leaves the folder, or is there twice" % (archive, m.filename))
             os.makedirs(os.path.dirname(out), exist_ok=True)
