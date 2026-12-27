@@ -56,6 +56,7 @@ public sealed partial class MainWindow : Window, IWindowHost
             vm.Modal = new StopBuildViewModel(build);
             return;
         }
+        if (vm.Page is GameSettingsViewModel game) game.Flush();   // (a change made just now)
         if (vm.Page is FilesStepViewModel files) files.Job.Stop();
         else if (vm.Page is SettingsStepViewModel settings) settings.Job.Stop();
     }
@@ -67,6 +68,9 @@ public sealed partial class MainWindow : Window, IWindowHost
         e.DragEffects = ok ? DragDropEffects.Copy : DragDropEffects.None;
         vm.Dropping = ok;
     }
+
+    public (int Width, int Height) ScreenSize() =>
+        (Screens.ScreenFromWindow(this) ?? Screens.Primary)?.Bounds is { } b ? (b.Width, b.Height) : (0, 0);
 
     public async Task<string?> PickFileAsync(string title, string[]? patterns)
     {

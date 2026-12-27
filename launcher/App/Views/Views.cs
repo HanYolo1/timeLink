@@ -75,6 +75,19 @@ public sealed partial class ReadyView : UserControl { public ReadyView() => Init
 public sealed partial class ProblemView : UserControl { public ProblemView() => InitializeComponent(); }
 public sealed partial class ProblemPageView : UserControl { public ProblemPageView() => InitializeComponent(); }
 public sealed partial class SettingsView : UserControl { public SettingsView() => InitializeComponent(); }
+public sealed partial class GameSettingsView : UserControl
+{
+    public GameSettingsView()
+    {
+        InitializeComponent();
+        // (another tab starts at its top)
+        DataContextChanged += (_, _) =>
+        {
+            if (DataContext is ViewModels.GameSettingsViewModel vm)
+                vm.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(vm.Sections)) Body.ScrollToHome(); };
+        };
+    }
+}
 public sealed partial class SavesView : UserControl { public SavesView() => InitializeComponent(); }
 public sealed partial class SavesConfirmView : UserControl { public SavesConfirmView() => InitializeComponent(); }
 public sealed partial class SavesResultView : UserControl { public SavesResultView() => InitializeComponent(); }
