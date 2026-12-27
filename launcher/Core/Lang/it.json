@@ -95,6 +95,9 @@
   "Could not reach GitHub: updates were not checked.": "Impossibile raggiungere GitHub: aggiornamenti non verificati.",
   "Could not check for updates: {0}": "Impossibile cercare aggiornamenti: {0}",
   "Everything is up to date, the launcher too. Checked at {0}.": "È tutto aggiornato, anche il launcher. Verificato alle {0}.",
+  "A nightly is available": "È disponibile una Nightly",
+  "{0} is untested. It is built as a separate version, and shares your saves.": "{0} non è testata. Viene creata come versione separata e condivide i tuoi salvataggi.",
+  "Build it…": "Creala…",
   "Not found": "Non trovata",
   "It follows the launcher until you pick one in Settings.": "Segue il launcher finché non ne scegli uno nelle Impostazioni.",
   "Stable": "Stabile",
@@ -102,7 +105,7 @@
   "Release candidate": "Release candidate",
   "The next version, to try before it is released.": "La prossima versione, da provare prima dell'uscita.",
   "Nightly": "Nightly",
-  "The newest development build, with every change of the day.": "La build di sviluppo più recente, con tutte le modifiche del giorno.",
+  "The newest changes, untested.": "Le modifiche più recenti, non testate.",
   "Continue": "Continua",
   "Rebuild {0}": "Ricrea {0}",
   "Continue with {0}": "Continua con {0}",
@@ -336,6 +339,16 @@
   "{0} {1} {2}": "{0} {1} {2}",
   "today": "oggi",
   "yesterday": "ieri",
+  "{0} days ago": {
+    "one": "{0} giorno fa",
+    "many": "{0} di giorni fa",
+    "other": "{0} giorni fa"
+  },
+  "{0} weeks ago": {
+    "one": "{0} settimana fa",
+    "many": "{0} di settimane fa",
+    "other": "{0} settimane fa"
+  },
   "No saves yet": "Ancora nessun salvataggio",
   "{0} slots, saved {1}": {
     "one": "{0} slot, salvato {1}",
@@ -505,6 +518,7 @@
   "Free up space": "Libera spazio",
   "Freeing…": "Liberazione…",
   "Check for updates when the launcher starts": "Cerca aggiornamenti all'avvio del launcher",
+  "Show on the home when a nightly is available (untested)": "Mostra nella schermata iniziale quando è disponibile una Nightly (non testata)",
   "Stop the build?": "Interrompere la creazione?",
   "Keep building": "Continua la creazione",
   "Stop the build": "Interrompi la creazione",

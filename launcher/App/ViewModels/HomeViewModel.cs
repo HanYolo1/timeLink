@@ -112,6 +112,7 @@ public sealed class HomeViewModel : ViewModelBase
         UpdateLauncherCommand.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(BusyCommand.IsBusy)) BusyChanged(); };
         BuildCommand = new Command(() => StartBuild(Service.DefaultChannel), () => NewestDefault != null && CanStartBuild);
         ChannelCommand = new Command(() => Main.Modal = new ChannelPickerViewModel(Main, Service.DefaultChannel), () => CanStartBuild);
+        NightlyCommand = new Command(() => Main.Modal = new ChannelPickerViewModel(Main, Versions.Nightly), () => CanStartBuild);
         DismissProblemCommand = new Command(() => Notice = null);
         PlayDefaultCommand = new Command(() => { if (Default is { } d) Play(d); }, () => Default is { IsBuilt: true, IsDeleting: false });
         UpdateDefaultCommand = new Command(() => { if (Default is { } d) UpdateBuild(d); }, () => CanStartBuild && Default?.IsDeleting != true);
@@ -218,6 +219,13 @@ public sealed class HomeViewModel : ViewModelBase
         }
     }
 
+    // ---- a nightly to try (Settings: off until the player turns it on) ----
+
+    string? Nightly => Service.Settings.ShowNightlies ? UpdatePolicy.NightlyToShow(Service.Registry.Builds, Service.Newest) : null;
+    public bool HasNightly => Nightly != null;
+    public string NightlyText => Nightly is { } v
+        ? Tr.F("{0} is untested. It is built as a separate version, and shares your saves.", Versions.ShownShort(v)) : "";
+
     // ---- notices ----
 
     /// A problem to read (a build that would not start): null for none
@@ -242,6 +250,8 @@ public sealed class HomeViewModel : ViewModelBase
 
     public Command BuildCommand { get; }
     public Command ChannelCommand { get; }
+    /// The version picker with Nightly picked, from the notice of a nightly
+    public Command NightlyCommand { get; }
     public Command DismissProblemCommand { get; }
     /// The update check: at start, from Try again, and after the launcher's channel changed in Settings
     public BusyCommand CheckCommand { get; }
@@ -271,6 +281,7 @@ public sealed class HomeViewModel : ViewModelBase
         BuildCommand.Changed();
         CheckForUpdatesCommand.Changed();
         ChannelCommand.Changed();
+        NightlyCommand.Changed();
         UpdateDefaultCommand.Changed();
         foreach (var b in Builds) b.RaiseCommands();
         RaiseAll(nameof(CanStartBuild), nameof(ShowCheckLine), nameof(ShowStatus));
@@ -400,7 +411,7 @@ public sealed class HomeViewModel : ViewModelBase
         }
         RaiseAll(nameof(HasBuilds), nameof(NoBuilds), nameof(Default), nameof(ShowLeftPanel), nameof(HeroVersion), nameof(HeroChannel),
                  nameof(HeroIsRelease), nameof(HeroIsCandidate), nameof(HeroIsNightly), nameof(HeroNote), nameof(HeroSaves), nameof(HeroHasUpdate),
-                 nameof(HeroUpdate), nameof(Footer), nameof(NewestDefault), nameof(NewestDefaultText), nameof(DefaultChannel), nameof(DefaultIsRelease), nameof(DefaultIsCandidate),
+                 nameof(HeroUpdate), nameof(Footer), nameof(HasNightly), nameof(NightlyText), nameof(NewestDefault), nameof(NewestDefaultText), nameof(DefaultChannel), nameof(DefaultIsRelease), nameof(DefaultIsCandidate),
                  nameof(DefaultIsNightly), nameof(KnowsNewest), nameof(CheckFailed), nameof(CheckWhy), nameof(HasCheckWhy), nameof(ChannelEmpty), nameof(CheckFailedText), nameof(Checking), nameof(ShowCheckLine), nameof(HasLauncherUpdate),
                  nameof(LauncherUpdateText), nameof(LauncherUpdateHeading), nameof(LauncherUpdateButton));
         BuildCommand.Changed();
@@ -516,18 +527,19 @@ public sealed class ChannelPickerViewModel : ViewModelBase
 {
     string pick;
 
-    public sealed class Row(ChannelPickerViewModel owner, string id, string name, string about, string? version, bool have) : ViewModelBase
+    public sealed class Row(ChannelPickerViewModel owner, string id, string name, string about, string? version, DateTimeOffset? published, bool have) : ViewModelBase
     {
         public string Id => id;
         public string Name => Tr.T(name);
-        public string About => about;
-        public string Version => version == null ? Tr.T("Not found") : Versions.Shown(version);
+        public string About => Tr.T(about);
+        public string Version => version == null ? Tr.T("Not found") : Versions.ShownShort(version);
+        /// The version whole (a nightly's commit too), on the pointer
+        public string? VersionTip => version == null ? null : Versions.Shown(version);
+        /// How recently it was published: "3 weeks ago"
+        public string Published => version != null && published is { } p ? Durations.Ago(p.LocalDateTime, DateTime.Now) : "";
+        public bool HasPublished => Published.Length > 0;
         public bool Known => version != null;
         public bool Have => have;
-        public bool IsRelease => id == Versions.Stable;
-        public bool IsCandidate => id == Versions.Candidate;
-        public bool IsNightly => id == Versions.Nightly;
-        public string Tag => id;
 
         public bool IsPicked
         {
@@ -551,7 +563,7 @@ public sealed class ChannelPickerViewModel : ViewModelBase
     {
         (Versions.Stable, Tr.N("Stable"), Tr.N("The tested version. Best for playing.")),
         (Versions.Candidate, Tr.N("Release candidate"), Tr.N("The next version, to try before it is released.")),
-        (Versions.Nightly, Tr.N("Nightly"), Tr.N("The newest development build, with every change of the day.")),
+        (Versions.Nightly, Tr.N("Nightly"), Tr.N("The newest changes, untested.")),
     };
 
     /// A channel's name in the language in use (stable: Stable); an unknown one as it is
@@ -560,7 +572,7 @@ public sealed class ChannelPickerViewModel : ViewModelBase
     public ChannelPickerViewModel(MainViewModel main, string start)
     {
         Main = main;
-        Rows = All.Select(c => new Row(this, c.Id, c.Name, AboutOf(main.Service, c.Id, c.About), main.Service.NewestOf(c.Id), Has(main.Service.NewestOf(c.Id)))).ToList();
+        Rows = All.Select(c => new Row(this, c.Id, c.Name, c.About, main.Service.NewestOf(c.Id), main.Service.PublishedOf(c.Id), Has(main.Service.NewestOf(c.Id)))).ToList();
         pick = start;
         GoCommand = new Command(Go, () => Version != null);
         CancelCommand = new Command(() => Main.Modal = null);
@@ -587,7 +599,7 @@ public sealed class ChannelPickerViewModel : ViewModelBase
 
     string? Version => Main.Service.NewestOf(pick);
     public bool Again => Has(Version);
-    public string GoText => Version == null ? Tr.T("Continue") : Tr.F(Again ? "Rebuild {0}" : "Continue with {0}", Versions.Shown(Version));
+    public string GoText => Version == null ? Tr.T("Continue") : Tr.F(Again ? "Rebuild {0}" : "Continue with {0}", Versions.ShownShort(Version));
 
     void Go()
     {

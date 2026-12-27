@@ -97,6 +97,9 @@
   "Could not reach GitHub: updates were not checked.": "Brak połączenia z GitHub: nie sprawdzono aktualizacji.",
   "Could not check for updates: {0}": "Nie udało się sprawdzić aktualizacji: {0}",
   "Everything is up to date, the launcher too. Checked at {0}.": "Wszystko jest aktualne, launcher też. Sprawdzono o {0}.",
+  "A nightly is available": "Dostępna jest wersja Nightly",
+  "{0} is untested. It is built as a separate version, and shares your saves.": "{0} nie jest przetestowana. Zostanie zbudowana jako osobna wersja i korzysta z tych samych zapisów.",
+  "Build it…": "Zbuduj…",
   "Not found": "Nie znaleziono",
   "It follows the launcher until you pick one in Settings.": "Podąża za launcherem, dopóki nie wybierzesz innego w Ustawieniach.",
   "Stable": "Stabilny",
@@ -104,7 +107,7 @@
   "Release candidate": "Kandydat do wydania",
   "The next version, to try before it is released.": "Następna wersja do wypróbowania przed wydaniem.",
   "Nightly": "Nightly",
-  "The newest development build, with every change of the day.": "Najnowsza kompilacja rozwojowa ze wszystkimi zmianami z danego dnia.",
+  "The newest changes, untested.": "Najnowsze zmiany, nieprzetestowane.",
   "Continue": "Dalej",
   "Rebuild {0}": "Zbuduj ponownie {0}",
   "Continue with {0}": "Kontynuuj z {0}",
@@ -346,6 +349,18 @@
   "{0} {1} {2}": "{0} {1} {2}",
   "today": "dziś",
   "yesterday": "wczoraj",
+  "{0} days ago": {
+    "one": "{0} dzień temu",
+    "few": "{0} dni temu",
+    "many": "{0} dni temu",
+    "other": "{0} dnia temu"
+  },
+  "{0} weeks ago": {
+    "one": "{0} tydzień temu",
+    "few": "{0} tygodnie temu",
+    "many": "{0} tygodni temu",
+    "other": "{0} tygodnia temu"
+  },
   "No saves yet": "Brak zapisów",
   "{0} slots, saved {1}": {
     "one": "{0} slot, zapisano {1}",
@@ -519,6 +534,7 @@
   "Free up space": "Zwolnij miejsce",
   "Freeing…": "Zwalnianie…",
   "Check for updates when the launcher starts": "Sprawdzaj aktualizacje przy uruchomieniu launchera",
+  "Show on the home when a nightly is available (untested)": "Pokazuj na ekranie głównym, gdy dostępna jest wersja Nightly (nieprzetestowana)",
   "Stop the build?": "Zatrzymać budowanie?",
   "Keep building": "Kontynuuj budowanie",
   "Stop the build": "Zatrzymaj budowanie",

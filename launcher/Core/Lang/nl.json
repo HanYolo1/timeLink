@@ -93,6 +93,9 @@
   "Could not reach GitHub: updates were not checked.": "Kan GitHub niet bereiken: er is niet naar updates gezocht.",
   "Could not check for updates: {0}": "Kan niet naar updates zoeken: {0}",
   "Everything is up to date, the launcher too. Checked at {0}.": "Alles is up-to-date, de launcher ook. Gecontroleerd om {0}.",
+  "A nightly is available": "Er is een nightly beschikbaar",
+  "{0} is untested. It is built as a separate version, and shares your saves.": "{0} is niet getest. Hij wordt als aparte versie gebouwd en deelt je saves.",
+  "Build it…": "Bouwen…",
   "Not found": "Niet gevonden",
   "It follows the launcher until you pick one in Settings.": "Volgt de launcher tot je er een kiest in Instellingen.",
   "Stable": "Stabiel",
@@ -100,7 +103,7 @@
   "Release candidate": "Release candidate",
   "The next version, to try before it is released.": "De volgende versie, om uit te proberen voordat hij uitkomt.",
   "Nightly": "Nightly",
-  "The newest development build, with every change of the day.": "De nieuwste ontwikkelbuild, met alle wijzigingen van die dag.",
+  "The newest changes, untested.": "De nieuwste wijzigingen, niet getest.",
   "Continue": "Doorgaan",
   "Rebuild {0}": "{0} opnieuw bouwen",
   "Continue with {0}": "Doorgaan met {0}",
@@ -326,6 +329,14 @@
   "{0} {1} {2}": "{0} {1} {2}",
   "today": "vandaag",
   "yesterday": "gisteren",
+  "{0} days ago": {
+    "one": "{0} dag geleden",
+    "other": "{0} dagen geleden"
+  },
+  "{0} weeks ago": {
+    "one": "{0} week geleden",
+    "other": "{0} weken geleden"
+  },
   "No saves yet": "Nog geen saves",
   "{0} slots, saved {1}": {
     "one": "1 slot, opgeslagen {1}",
@@ -491,6 +502,7 @@
   "Free up space": "Ruimte vrijmaken",
   "Freeing…": "Vrijmaken…",
   "Check for updates when the launcher starts": "Zoeken naar updates bij het starten van de launcher",
+  "Show on the home when a nightly is available (untested)": "Op het beginscherm tonen wanneer er een nightly beschikbaar is (niet getest)",
   "Stop the build?": "Build stoppen?",
   "Keep building": "Doorgaan met bouwen",
   "Stop the build": "Build stoppen",

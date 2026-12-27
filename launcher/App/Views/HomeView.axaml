@@ -292,6 +292,17 @@
             <c:Spinner Width="12" Height="12" VerticalAlignment="Center"/>
             <TextBlock Classes="faint" Text="{Binding CheckCommand.Status}"/>
           </StackPanel>
+          <!-- a nightly is out (Settings, off at first): no update of a version here, so it says it is built apart -->
+          <Border IsVisible="{Binding HasNightly}" Margin="0,14,0,0" Padding="16,12,14,12" CornerRadius="10"
+                  BorderBrush="{StaticResource GlassLine}" BorderThickness="1">
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="14">
+              <StackPanel Spacing="2" VerticalAlignment="Center">
+                <TextBlock Text="{c:T 'A nightly is available'}" FontWeight="SemiBold"/>
+                <TextBlock Classes="note" Text="{Binding NightlyText}" TextWrapping="Wrap"/>
+              </StackPanel>
+              <Button Grid.Column="1" Classes="small" Content="{c:T 'Build it…'}" Command="{Binding NightlyCommand}" VerticalAlignment="Center"/>
+            </Grid>
+          </Border>
         </StackPanel>
       </Grid>
     </Panel>
