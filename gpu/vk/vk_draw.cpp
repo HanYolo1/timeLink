@@ -6,6 +6,7 @@
 // and the draws themselves.
 //
 // Pipelines persist in a VkPipelineCache in the game folder's cache/ (timeLink_vk_pipelines.bin).
+#include <io.h>   // (_chsize_s: drop_cut_record)
 #include <algorithm>
 #include <filesystem>
 #include <iterator>
@@ -1585,6 +1586,21 @@ Targets note_targets(const PipeNote& n) {
 }
 void state_record(const Program& p, const NvnState& s, const Targets& at, VkPrimitiveTopology topo, const uint8_t color_types[8]);
 uint64_t pipeline_key(const Program& p, const NvnState& s, const Targets& at, VkPrimitiveTopology topo);
+/// (timelink) Before a list of whole records is opened to append to it: the bytes past its last whole record go. A game that ended
+/// while it wrote one left it cut short, and every record added after it was then read from the wrong place, for good.
+/// head: the file's bytes before its first record
+void drop_cut_record(const std::string& path, int64_t head, int64_t record) {
+    FILE* f = fopen(path.c_str(), "r+b");
+    if (!f) return;
+    const int64_t size = _fseeki64(f, 0, SEEK_END) == 0 ? (int64_t)_ftelli64(f) : 0;
+    const int64_t over = size > head ? (size - head) % record : 0;
+    if (over) {
+        const bool cut = _chsize_s(_fileno(f), size - over) == 0;
+        logf("vk: %s ended in a record cut short (%lld bytes): %s", path.c_str(), (long long)over,
+             cut ? "dropped" : "it could not be dropped");
+    }
+    fclose(f);
+}
 /// (note_mu held) the notes file opened for this run's new pipelines, the keys it holds noted. known: its notes as pipe_notes_read
 /// has just read them (precompile_run, before play; a note it left out as not sane is written again when its pipeline is met,
 /// and the next read takes that one). Without them the records are read here in order. The first new pipeline in play opened
@@ -1608,6 +1624,7 @@ void notes_open_locked(const std::vector<std::unique_ptr<PipeNote>>* known) {
             fclose(f);
         }
     }
+    if (same) drop_cut_record(path, 16, (int64_t)sizeof(PipeNote));
     note_file = fopen(path.c_str(), same ? "ab" : "wb");
     if (note_file && !same) {
         const uint64_t h[2] = {stamp, sizeof(PipeNote)};
@@ -1664,6 +1681,7 @@ void compute_note(uint64_t key) {
     if (!compute_note_file) {
         computes_noted = computes_read();
         const bool append = !computes_noted.empty();   // (none read: a new file, or one that is not a list)
+        if (append) drop_cut_record(computes_path(), 8, 8);
         compute_note_file = fopen(computes_path().c_str(), append ? "ab" : "wb");
         if (compute_note_file && !append) fwrite(kComputesMagic, 1, 8, compute_note_file);
     }
@@ -1697,6 +1715,7 @@ void compute_variant_note(uint64_t key, uint64_t variant) {
     if (!compute_variant_file) {
         const auto had = compute_variants_read();
         for (const auto& [k, v] : had) compute_variants_noted.insert(mix(k, v));
+        if (!had.empty()) drop_cut_record(compute_variants_path(), 8, 16);
         compute_variant_file = fopen(compute_variants_path().c_str(), had.empty() ? "wb" : "ab");
         if (compute_variant_file && had.empty()) fwrite(kComputeVariantsMagic, 1, 8, compute_variant_file);
     }
@@ -1939,6 +1958,7 @@ void state_open_locked() {
             if (rename(path.c_str(), old.c_str()) == 0) logf("vk: state list: the version 1 list kept as %s", old.c_str());
         }
     }
+    if (keep) drop_cut_record(path, 12, (int64_t)sizeof(StateRec2));
     state_file = fopen(path.c_str(), keep ? "ab" : "wb");
     if (state_file && !keep) {
         const uint32_t size = sizeof(StateRec2);

@@ -315,6 +315,16 @@ static std::string computes_path() { return folder + "/timeLink_computes.bin"; }
 static bool no_state_list = false;
 static bool env_on(const char* name) { return !std::strcmp(name, "RX_VK_NO_STATE_LIST") && no_state_list; }
 static void logf(const char*, ...) {}
+static uint64_t mix(uint64_t h, uint64_t v) { return (h ^ v) * 1099511628211ull; }
+#ifndef _WIN32   // (host/posix/windows.h's)
+#include <unistd.h>
+#define _fseeki64 fseeko
+#define _ftelli64 ftello
+#define _fileno fileno
+#define _chsize_s(fd, size) ftruncate((fd), (off_t)(size))
+#else
+#include <io.h>
+#endif
 '''
 
 FIXTURE_MAIN = r'''
@@ -411,6 +421,33 @@ int main(int argc, char** argv) {
         CHECK(state_list_computes(state_list_path(own)) == (std::vector<uint64_t>{before, K1}));
         std::remove(computes_path().c_str());
         gone(own);
+    }
+    // 2b. a game that ended while it wrote a record: what is left of it goes at the next opening, so the records added after it
+    // read back (they were all read from the wrong place, for good), in the state list and in both compute lists
+    for (const size_t left : {size_t(1), size_t(300), sizeof(StateRec2) - 1}) {
+        put2(own, {compute(K1), pipeline(0x10)}, left);
+        state_record_compute(K2), state_record_compute(K3);
+        std::fclose(state_file), state_file = nullptr, state_seen.clear();
+        CHECK(file_size(state_list_path(own)) == 12 + 4 * sizeof(StateRec2));
+        CHECK(state_list_computes(state_list_path(own)) == (std::vector<uint64_t>{K1, K2, K3}));
+        CHECK(state_list_read(state_list_path(own)).size() == 1);
+    }
+    gone(own);
+    {
+        learned({K1});
+        FILE* f = std::fopen(computes_path().c_str(), "ab");
+        std::fwrite("cut", 1, 3, f), std::fclose(f);
+        compute_note(K2), compute_note(K3);
+        std::fclose(compute_note_file), compute_note_file = nullptr, computes_noted.clear();
+        CHECK(computes_read() == (Keys{K1, K2, K3}) && file_size(computes_path()) == 8 + 3 * 8);
+        std::remove(computes_path().c_str());
+        compute_variant_note(K1, 1);
+        std::fwrite("cut short", 1, 9, compute_variant_file), std::fclose(compute_variant_file);
+        compute_variant_file = nullptr, compute_variants_noted.clear();
+        compute_variant_note(K2, 2);
+        std::fclose(compute_variant_file), compute_variant_file = nullptr, compute_variants_noted.clear();
+        CHECK(compute_variants_read() == (std::vector<std::pair<uint64_t, uint64_t>>{{K1, 1}, {K2, 2}}));
+        std::remove(compute_variants_path().c_str());
     }
     // 3. a list the tool wrote (a pipeline and a program): each reader takes its own
     CHECK(state_list_computes(state_list_path("tool_wrote.bin")) == (std::vector<uint64_t>{K2}));
@@ -527,6 +564,14 @@ def check_game(tool, draw, cxx):
         "@STUBS@",
         block(draw, "std::vector<StateRec> state_list_read("), block(draw, "std::vector<uint64_t> state_list_computes("),
         block(draw, "struct ComputePlan {", True), block(draw, "ComputePlan computes_plan("),
+        block(draw, "void drop_cut_record("),
+        "std::mutex compute_note_mu;\nFILE* compute_note_file = nullptr;\nstd::unordered_set<uint64_t> computes_noted;",
+        block(draw, "void compute_note(uint64_t key)"),
+        block(draw, "constexpr char kComputeVariantsMagic[8]", True),
+        "std::mutex compute_variant_mu;\nFILE* compute_variant_file = nullptr;\nstd::unordered_set<uint64_t> compute_variants_noted;",
+        block(draw, "std::string compute_variants_path()"),
+        block(draw, "std::vector<std::pair<uint64_t, uint64_t>> compute_variants_read()"),
+        block(draw, "void compute_variant_note(uint64_t key, uint64_t variant)"),
         "std::mutex state_mu;\nFILE* state_file = nullptr;\nstd::unordered_set<uint64_t> state_seen;",
         block(draw, "void state_open_locked()"), block(draw, "void state_record_compute(uint64_t key)")))
     head, _, tail = FIXTURE_MAIN.partition("@READERS@")

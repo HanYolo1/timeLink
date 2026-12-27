@@ -1600,6 +1600,7 @@ def shader_census_cmd(romfs, out):
     return PY + [os.path.join(HERE, "shader_census.py"), long_path(romfs), "--out", out]
 
 
+CENSUS_INCOMPLETE = 3   # (shader_census.py INCOMPLETE: the list was written, without the game files that did not read)
 SHADER_LIST_NOTE = "shader_list.txt"   # (in <work>: what the game folder's timeLink_shaders.bin was made from)
 CENSUS_READS = ("Shader", "Layout2Shader", "Lib", "Movie", "Effect", os.path.join("Pack", "ZsDic.pack.zs"))   # (shader_census.py)
 
@@ -1648,6 +1649,19 @@ def note_shader_list(work, romfs, out):
     if note:
         with open(os.path.join(work, SHADER_LIST_NOTE), "w", encoding="utf-8") as f:
             f.write(note + "\n")
+
+
+def shader_list_made(code, work, romfs, out):
+    """After the census, its exit status: a whole list is noted, so that the next build keeps it. One without every shader is
+    used but not noted, so the next build makes it again"""
+    if code == CENSUS_INCOMPLETE:
+        print("warning: the shader list is incomplete: some of the game's shader files could not be read (named above). The game will "
+              "compile the missing shaders as it plays, and the next build makes the list again. If this comes back, "
+              "check or dump your game files again", flush=True)
+    elif code:
+        print("the shader list was not made: the game will compile its shaders as it plays", flush=True)
+    else:
+        note_shader_list(work, romfs, out)
 
 
 LIFT_KEY = ".lift_key"   # (in <work>/sa/gen: what the lifted C there was made from)
@@ -2528,10 +2542,9 @@ def main(a=None):
     # (made again only when the game's shader files, the census or the list itself changed: 4 s and 514 MB written at every update)
     if shader_list_current(work, romfs, os.path.join(out, "timeLink_shaders.bin")):
         print("the shader list is the one the last build made from the same files: not made again", flush=True)
-    elif run(shader_census_cmd(romfs, os.path.join(out, "timeLink_shaders.bin")), check=False, output=sys.stderr):
-        print("the shader list was not made: the game will compile its shaders as it plays", flush=True)
     else:
-        note_shader_list(work, romfs, os.path.join(out, "timeLink_shaders.bin"))
+        code = run(shader_census_cmd(romfs, os.path.join(out, "timeLink_shaders.bin")), check=False, output=sys.stderr)
+        shader_list_made(code, work, romfs, os.path.join(out, "timeLink_shaders.bin"))
     # (timelink) the button prompts of other controllers (host/prompts.c): the game's icon font redrawn per controller, with fontTools.
     # Without it the game shows its own icons
     prompts = os.path.join(out, "prompts")
