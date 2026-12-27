@@ -203,6 +203,23 @@ static class SavesChecks
         Directory.CreateDirectory(P(c.Tmp, "empty"));
         Fails(() => Saves.Locate(Saves.Folder, P(c.Tmp, "empty"), c.Linux), "No save of the game", "An empty folder.");
         var noEg = new Case(root, "no-eglantine");
+        // (an export makes its own folder in one that holds no save, and finds it again; not in an emulator's, nor inside a save)
+        var plain = P(c.Tmp, "ootSaveBackup");
+        Directory.CreateDirectory(plain);
+        File.WriteAllText(P(plain, "notes.txt"), "mine");
+        SaveCopy ToFolder(string folder) => Saves.ImportExport(false, Saves.Folder, folder, c.Linux, backupRoot: c.Backups, running: () => c.Busy);
+        var made = ToFolder(plain);
+        Require(made.Target == P(plain, Saves.NewExport) && made.Backup == null && Tree(made.Target) == Tree(c.Hs), "Exported to a folder with no save.");
+        var again = ToFolder(plain);
+        Require(again.Target == made.Target && again.Backup != null && Tree(made.Target) == Tree(c.Hs), "Exported there again, after a backup.");
+        Require(File.ReadAllText(P(plain, "notes.txt")) == "mine" && Directory.EnumerateFileSystemEntries(plain).Count() == 2
+                && Saves.Find(plain).Single().Path == made.Target, "Nothing else there is touched, and an import finds it.");
+        Directory.CreateDirectory(P(c.Tmp, "Portable", "user", "nand"));
+        Directory.CreateDirectory(P(c.Tmp, "Ocarina", "profile", "save"));
+        foreach (var f in new[] { P(c.Tmp, "Portable"), P(c.Tmp, "Portable", "user"), P(c.Tmp, "Portable", "user", "nand"), P(c.Tmp, "Ocarina"), P(c.Hs, "slot_00") })
+            Fails(() => ToFolder(f), "No save of the game", "An export into " + f);
+        Fails(() => ToFolder(P(c.Tmp, "missing")), "No folder", "An export into a folder that is not there.");
+
         Fails(() => Saves.Locate(Saves.Named("eglantine"), null, noEg.Linux), P(noEg.Data, "eglantine"), "Where Eglantine was looked for.");
 
         // (test_ambiguous_profiles_listed)

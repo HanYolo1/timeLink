@@ -65,6 +65,7 @@ HOOKSHOT = Program("hookshot", "Hookshot", {"linux": ["{data}/hookshot"],
                                             "windows": ["{home}/Games/Hookshot", "{home}/Games/Hookshot/*"]},
                    ["hookshot"], [])
 OTHERS = [HOOKSHOT] + EMULATORS   # (what import and export take by name)
+NEW_EXPORT = "timeLink save"   # (the folder export --to makes in a folder that holds no save)
 FOLDER = Program("folder", "the folder", {"linux": [], "windows": []}, [], [])
 
 # Where the save folders sit under a data folder. "<id>" is one folder per user profile (its name is the id shown).
@@ -211,6 +212,20 @@ def new_save_folder(program, override):
     return os.path.join(root, "user", "save", USER_ID) if os.path.isdir(root) else None
 
 
+def takes_new_save(folder):
+    """A plain folder, where export --to may make a save of its own. Not an emulator's data folder (the save has to go where
+    the emulator looks, which it makes itself) and not a folder inside a save."""
+    at = os.path.realpath(folder)
+    if any(next(walk(at, p, ""), None) for p in (("nand",), ("user", "nand"), ("profile", "save"))):
+        return False
+    while True:
+        if is_save_folder(at) or os.path.basename(at).lower() == "nand":
+            return False
+        if os.path.dirname(at) == at:
+            return True
+        at = os.path.dirname(at)
+
+
 def pick(found, name, flag, wanted=None):
     if wanted is not None:
         for k, v in found.items():
@@ -224,7 +239,10 @@ def pick(found, name, flag, wanted=None):
 
 
 def side(program, override, flag, wanted, target):
-    """The save folder of one side. The target of a copy into timeLink or Hookshot may have no save yet: new_save_folder."""
+    """The save folder of one side. The target of a copy into timeLink or Hookshot may have no save yet (new_save_folder), and
+    so may a plain folder: its save is made in a folder of its own there, NEW_EXPORT, so nothing else in it is touched."""
+    if target and program is FOLDER and os.path.isdir(override) and not find_saves(override) and takes_new_save(override):
+        return os.path.join(os.path.abspath(override), NEW_EXPORT)
     try:
         found = locate(program, override, flag)[1]
     except Fail:
