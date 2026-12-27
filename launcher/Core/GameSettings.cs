@@ -262,6 +262,7 @@ public static class GameSettings
     {
         "gpu_device", "layout_preset", "game_language", "menu_language", "debug_tools", "damage_taken", "descriptor_reuse", "sampler_cache",
         "robust_buffers", "astc_as_rgba8", "intel_shader_compiles", "intel_quick_compute_builds",
+        "screenshot_key",   // (a key, as the button and key bindings are)
     };
 
     // ---- the file ----

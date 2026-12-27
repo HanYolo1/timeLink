@@ -26,6 +26,15 @@ same file, so a change shows in the in-game menu at the next start. Start a new 
 pick settings for your PC. Button and key bindings, the graphics card, the menu's language and the Debug tab are only in
 the in-game menu.
 
+## Take a screenshot
+
+Press <kbd>F12</kbd> while you play, or choose **Gameplay → Take a screenshot** in the menu. The picture goes to the folder
+`timeLink` in your Pictures, without the menu or the FPS counter. **Controls → Screenshot key** changes the key or turns it
+off: change it if you start timeLink from Steam, whose own screenshots use <kbd>F12</kbd> too.
+
+With **HDR** on, two files are saved: one that any program shows, and one whose name ends in `HDR` for programs that show HDR
+PNG files, such as Chrome and Edge on an HDR display.
+
 ## Good starting points
 
 A first start uses the **Auto (this PC)** quality preset. It picks settings from your graphics card and its video memory,

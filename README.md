@@ -314,7 +314,7 @@ everything it does on the network or with other programs:
   the icon's name. Turn it off with **Gameplay → Discord status** in the in-game menu.
 - **Files outside the game folder:** the builder's folder, the settings and the saves (above), and shortcuts if you ask
   for them. **Bug report** (Gameplay tab) writes a folder in `bug-reports` in the game folder, with your home folder and
-  user name taken out of its logs, and **Save my pipeline list** saves a zip in your Downloads folder: you decide whether
+  user name taken out of its logs, **Take a screenshot** saves pictures in the folder `timeLink` in your Pictures, and **Save my pipeline list** saves a zip in your Downloads folder: you decide whether
   to send them anywhere.
 
 Only download timeLink from [the releases page](https://github.com/HanYolo1/timeLink/releases). Each version's files
@@ -488,6 +488,7 @@ HDR, Detail, and GPU and memory (last: the rows to change when something is wron
 | | Menu language | Auto (the game's language), or English, Português (Brasil), Español (Latinoamérica), Español (España), Français, Deutsch, Italiano, Nederlands, Polski, Русский, 日本語, 한국어, 简体中文, 繁體中文 | Auto |
 | | Discord status | Off, On ("Playing timeLink" and the time played in your Discord status, while Discord runs on this PC) | On |
 | | Skip opening | Off, On (skips the new-game opening: the story movie and Navi waking Link; later cutscenes and the title screen stay) | Off |
+| | Take a screenshot | Saves a picture of the game in `Pictures/timeLink` (below) | |
 | | Bug report | Saves a report into a new folder in `bug-reports` (below) | |
 | Controls | Controller in background | Off, On | Off |
 | | Mouse camera | As the stick, Native, Off | As the stick |
@@ -507,6 +508,7 @@ HDR, Detail, and GPU and memory (last: the rows to change when something is wron
 | | Controls | Opens the Controls page | |
 | | Menu shortcut | Insert or F1; F1 only; Insert, F1 or Esc | Insert, F1 or Esc |
 | | Compact menu key | Right Shift, Right Ctrl | Right Shift |
+| | Screenshot key | Off, F12, F9, F8, F7, F6, F5, F4, F3, F2 | F12 |
 | Debug | Debug tools | Off, On (while on, the tools below it: Heart protection, No-clip flight, Mark position, Return to mark, Set time, Inventory item, Change quantity, Free camera, Teleport, Switch age, Inventory, Movement speed) | Off |
 | | Player: Damage taken | Half, Normal, Double, Quadruple (live, while Debug tools is on; Half rounds damage up to a quarter heart; Heart protection wins) | Normal |
 | | Developer: Save my pipeline list | Saves a zip of the pipelines your play built into Downloads ([below](#send-your-pipeline-list)) | |
@@ -561,6 +563,13 @@ HDR, Detail, and GPU and memory (last: the rows to change when something is wron
   **Uncapped** renders as fast as the PC can (the game still keeps real time). A display that waits for its refresh still
   holds the frames to its refresh rate: V-Sync on, or the driver's FIFO mode. `HOS_FPS_MAX=<61-1000>` sets a cap for one
   run.
+- **Take a screenshot**, or <kbd>F12</kbd> while you play (**Controls → Screenshot key** changes it), saves the game's next
+  frame as a PNG in the folder `timeLink` in your Pictures: at the window's size, as the window shows it, without the menu,
+  the FPS counter or black bars, and never one of frame generation's made frames. With **HDR** on it saves two: one that any
+  program shows, and one whose name ends in `HDR`, the HDR10 picture as it went to the display (PQ, Rec. 2020), for programs
+  that show HDR PNG files, such as Chrome and Edge on an HDR display. The game doesn't wait for either: a note at the top of
+  the screen says when they are saved, about a second later at 4K. Steam's own screenshots use F12 too, if you start timeLink
+  from Steam.
 - **Bug report** writes a folder `bug-reports/<date>_<time>` in the game folder with what an issue needs: `report.txt`,
   which answers the game problem form's
   questions under its own headings (the version, the map you are in, your graphics card and driver, CPU, RAM and
