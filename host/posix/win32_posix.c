@@ -999,6 +999,15 @@ DWORD hos_posix_save_attributes(LPCSTR name) {
     if (lstat(path, &st) == 0 && S_ISLNK(st.st_mode)) return FILE_ATTRIBUTE_REPARSE_POINT;
     return INVALID_FILE_ATTRIBUTES;
 }
+/* (when a save file was last written, for nn_fs.c's check for an unfinished save) */
+int hos_posix_save_time(LPCSTR name, int64_t *ns) {
+    char path[PATH_MAX];
+    slashes(path, sizeof path, name);
+    struct stat st;
+    if (stat(path, &st)) return fail_errno();
+    *ns = (int64_t)st.st_mtim.tv_sec * 1000000000 + st.st_mtim.tv_nsec;
+    return 1;
+}
 /* (only save walks need read and close errors; the game's directory calls keep their usual path) */
 BOOL hos_posix_save_walk(LPCSTR name, int (*visit)(void *, const char *, DWORD), void *arg) {
     char path[PATH_MAX];

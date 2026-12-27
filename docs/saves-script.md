@@ -38,10 +38,15 @@ The game writes into `save-work/<user id>/`, beside `save/`, and each finished s
 whole (`nn::fs::Commit`, `host/nn_fs.c`). So a crash or a full disk in the middle of a save leaves the save before it.
 
 - `save-work/<user id>/` is made again at each start. It can be deleted while the game is closed, and is never copied.
+- `save-work/<user id>.unsaved-1/` is there when an earlier run ended with a save that never reached `save/` (a full disk,
+  or the game closed in the middle of a save). Up to 5 are kept, the newest as 1. To use one, close the game, keep a copy
+  of `save/<user id>/`, and copy the slot you want from it into `save/<user id>/`. It can hold a half-written file: go back
+  to your copy if the slot doesn't load.
 - `save-work/<user id>.journal` is there only when the game was stopped while a save was being put in place. Leave it: the
   next start finishes that save. Until then the script and the launcher refuse to copy the save.
 - `save-work/<user id>.lock` marks the running game that uses the save. A second game on the same save can't open it.
 
+A save that could not be put in place is always in `timeLink_log.txt`, as `fs: save: NOT saved`, with the reason.
 `HOS_FS_TRACE=1` logs every file the game opens, each change to a save, and each commit with its time.
 
 ## The script
