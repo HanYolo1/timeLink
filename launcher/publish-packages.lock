@@ -14,3 +14,8 @@ microsoft.net.illink.tasks 10.0.15 u0WnRcZgBZYHlVFpbe/3Adpmb9rmNJ8/fmEwqc/xjB7fF
 microsoft.netcore.app.host.win-x64 10.0.15 0V8Y4723H7JCI61sq+tOxSRGceDs2MTMZw4H4L+gBJiX92Db5DohcqYugYEqpoqdPYEeBxrfirlx1ji7kDIX3Q==
 microsoft.netcore.app.runtime.linux-x64 10.0.15 ALsQzH86bVhGmWjv/sESo973cpasVCDicswfJt3bDB7/IUkEs17ilOCyxXbiAGDyCFylNDSAEaFyNwdoU/mAQw==
 microsoft.netcore.app.runtime.win-x64 10.0.15 vzCVKwBmeXZ31VkaU956oQE1zda/pweaw1q0vtnRWzivoPa4jyz9zVrmhrora1UJlPkzfBteQHf9bOYAF2ZuVw==
+# The same runtime's reference packs and Linux host: a runner whose image has them installed downloads none of them, one whose
+# image has moved on to a later runtime does.
+microsoft.aspnetcore.app.ref 10.0.15 jNxZtliKNuZPCM+6YvNMZhMAe96AIWT4voG3zAzT4x3Ua/byk4d0NRWdYhXzV/+ztU9vSLxXZcHqAN57xRp8gg==
+microsoft.netcore.app.host.linux-x64 10.0.15 F2xHNI2BOhjEyjyoeFTiN6Qfs648aU4jywQP0QNSrCOLk6WCj9gevX0BWdME+03vIYwnSVCCPHc3kc5r2MUqVQ==
+microsoft.netcore.app.ref 10.0.15 tGOGtjwaz0e8k6bSqEricw+JtIm3rEI1iejj7IAMVllfNKPAEVOO/0bikYwrmpPQM8eaWRMB9TW9Sq0bqYD3mw==
