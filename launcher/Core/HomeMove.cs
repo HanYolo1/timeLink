@@ -267,6 +267,12 @@ public static class HomeMove
                     progress?.Invoke(total > 0 ? Math.Min(1, done / (double)total) : 1);
                 }
             }
+            // (written to while it was read: the copy may be half of each, with the size and the time SameFiles looks for. Windows
+            // keeps writers out of a file open here; elsewhere nothing does)
+            var (length, time) = (f.Length, f.LastWriteTimeUtc);
+            f.Refresh();
+            if (f.Length != length || f.LastWriteTimeUtc != time)
+                throw new MoveRefused(Tr.T("Some files changed while they were copied. Close timeLink and try again."));
             // (the times too: a build tells by them what it can keep, nx2/make_game.py shader_list_key)
             File.SetLastWriteTimeUtc(dst, f.LastWriteTimeUtc);
             if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(dst, f.UnixFileMode);
