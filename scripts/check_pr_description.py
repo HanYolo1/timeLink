@@ -76,7 +76,7 @@ DELTA = re.compile(r"^(Δ|delta|diff|change)\b", re.I)
 NONE = re.compile(r"^\W*none\b", re.I)
 # Switches the game, the build or a script reads: a quoted name added in the diff (docs/development.md, "Switches for
 # testing and debugging"). Menu rows and ini keys are not spotted that surely: a change to the menu's code is a warning.
-SWITCH = re.compile(r"[\"'`]((?:RX|HOS|LONGSHOT)_[A-Z0-9_]+)[\"'`]")
+SWITCH = re.compile(r"[\"'`]((?:RX|HOS|TIMELINK)_[A-Z0-9_]+)[\"'`]")
 MENU_CODE = ("gpu/vk/vk_menu.cpp",)
 BULLET = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s")
 
