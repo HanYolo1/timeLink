@@ -108,6 +108,19 @@ deleted, even when they are inside it.
 file; a portable one takes `timeLinkLauncher.exe` out of the release's portable zip and updates itself in place, beside its
 `portable` file. Either way the file keeps the name it was installed or started as.
 
+**Moving a portable launcher** (Windows): *Settings > Move to another folder…* moves the program, its `portable` file and
+`timeLinkLauncher-data` with the builds and saves in it, then opens the launcher from there. A folder with files in it gets a
+`timeLink` folder of its own. On the same drive the data is renamed, which is quick. To another drive it is copied and
+compared, and the original stays as `timeLinkLauncher-data (old copy)` until you delete it. If anything goes wrong before the
+new launcher has started, everything is put back. The *timeLink* shortcuts on the desktop and in the Start menu follow;
+taskbar pins, streaming apps and folders you chose outside the data folder don't. You can also move the three by hand, or plug
+a USB stick in under another drive letter: the launcher notes where its data was (`home-path.txt`) and corrects its list of
+builds at the next start.
+
+<p align="center">
+  <img src="docs/images/move.png" alt="Move timeLink here? The new folder, what goes along and what doesn't, with Cancel and Move" width="720">
+</p>
+
 **Linux and the Steam Deck.** The AppImage needs no installing. *Settings > Applications menu > Add to applications menu*
 writes `~/.local/share/applications/timeLink-launcher.desktop` and its icon, starting the AppImage where it is now; add it
 again after moving the AppImage, or *Remove* it. **Portable on Linux** is the AppImage convention: make a folder named after
