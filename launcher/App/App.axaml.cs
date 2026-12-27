@@ -9,7 +9,17 @@ namespace TimeLinkLauncher;
 
 public sealed class App : Application
 {
-    IDisposable? pokes;
+    static IDisposable? pokes;
+    static Action? watch;
+
+    /// The watch on the home for other starts' pokes, off while the home's folder is moved (Windows keeps a watched folder where it
+    /// is) and on again when it stayed
+    public static void WatchHome(bool on)
+    {
+        pokes?.Dispose();
+        pokes = null;
+        if (on) watch?.Invoke();
+    }
 
     public override void Initialize() => AvaloniaXamlLoader.Load(this);
 
@@ -35,6 +45,13 @@ public sealed class App : Application
         var service = LauncherService.Open();
         var main = new MainViewModel(service, Program.Start);
         if (Program.Recovered is { } recovered) main.Home.Notice = main.Home.Notice is { } n ? n + "\n" + recovered : recovered;
+        if (Program.MovedFrom is { } was)
+        {
+            var moved = Tr.F("The launcher moved here from {0}. Your versions and saves came with it.", ShownPath.Of(Path.GetDirectoryName(was)));
+            if (HomeMove.OldCopyOf(was) is { } old)
+                moved = Tr.Sentences(moved, Tr.F("The old copy is in {0}. Delete it once you have checked your game.", ShownPath.Of(old)));
+            main.Home.Notice = main.Home.Notice is { } n ? n + "\n" + moved : moved;
+        }
         // (Windows: the saves each build kept in its own folder, brought into the one every build shares now; said once)
         if (LauncherService.GatherSaid(service.GatherSaves()) is { } said)
         {
@@ -45,14 +62,15 @@ public sealed class App : Application
         desktop.MainWindow = window;
         if (show) window.Show();
         // (another start of the launcher on this home pokes it: the window comes forward)
-        try
+        watch = () =>
         {
             pokes = InstanceLock.Watch(service.Home.Root, () => Ui.Post(() =>
             {
                 if (window.WindowState == WindowState.Minimized) window.WindowState = WindowState.Normal;
                 window.Activate();
             }));
-        }
+        };
+        try { WatchHome(true); }
         catch (Exception e) when (e is IOException or ArgumentException or PlatformNotSupportedException) { }
         // (the update check: at start unless turned off in the settings or offline; with nothing built it is needed to know what to
         // build)

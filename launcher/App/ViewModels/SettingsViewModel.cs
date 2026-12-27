@@ -62,6 +62,7 @@ public sealed class SettingsViewModel : ViewModelBase
         ReleaseNotesCommand = new Command(() => Main.Host?.Open(Releases.Repo + "/releases"));
         AddToMenuCommand = new Command(AddToMenu, () => Program.Layout.File != null);
         RemoveFromMenuCommand = new Command(RemoveFromMenu);
+        MoveCommand = new BusyCommand(MoveAsync, () => Main.Home.CanMove && !FreeSpaceCommand.IsBusy, e => Main.ShowToast(e.Message));
         Languages = new[] { new UiLanguageChoice(null, Tr.T("System language")) }
             .Concat(Tr.All.Select(l => new UiLanguageChoice(l.Code, l.Name))).ToList();
         MeasureWork();
@@ -97,6 +98,19 @@ public sealed class SettingsViewModel : ViewModelBase
         LauncherKind.Portable => Tr.F("Portable: everything it keeps is in {0}.", ShownPath.Of(Main.Service.Home.Root)),
         _ => "",
     });
+
+    /// A portable launcher moved to another folder with everything it keeps (HomeMove): the folder picked, then asked (MoveViewModel).
+    /// Not while a build's folder is being deleted or the launcher updates itself
+    public bool ShowMove => Main.Service.CanMove;
+    public BusyCommand MoveCommand { get; }
+
+    async Task MoveAsync(BusyCommand busy, CancellationToken cancel)
+    {
+        if (Main.Host is not { } host || Program.Layout.File is not { } program) return;
+        if (await host.PickFolderAsync(Tr.T("Where to move timeLink"), null) is not { } picked) return;
+        // (another drive: everything is measured first)
+        Main.Modal = new MoveViewModel(Main, await Task.Run(() => HomeMove.Prepare(program, picked), cancel));
+    }
 
     /// The AppImage's own entry in the applications menu (Linux): added, moved along when the AppImage moved, removed
     public bool ShowMenu => Main.Linux;
@@ -259,6 +273,7 @@ public sealed class SettingsViewModel : ViewModelBase
                 measuring = false;
                 Raise(nameof(WorkNote));
                 FreeSpaceCommand.Changed();
+                MoveCommand.Changed();
             });
         });
     }
@@ -298,4 +313,53 @@ public sealed class SettingsViewModel : ViewModelBase
         Save();
         Main.ShowHome();
     }
+}
+
+/// Moving a portable launcher (LauncherService.MoveAsync): where it goes and what goes along, asked before; then the copy's
+/// progress when it goes to another drive. It ends with this launcher closed and the one in the new folder open
+public sealed class MoveViewModel : ViewModelBase
+{
+    readonly HomeMove.Plan plan;
+
+    public MoveViewModel(MainViewModel main, HomeMove.Plan plan)
+    {
+        Main = main;
+        this.plan = plan;
+        MoveCommand = new BusyCommand(MoveAsync, null, e => { problem = Tr.F("timeLink was not moved: {0}", e.Message); RaiseAll(nameof(Problem), nameof(HasProblem)); });
+        MoveCommand.PropertyChanged += (_, _) => { RaiseAll(nameof(CanLeave)); CancelCommand?.Changed(); };
+        CancelCommand = new Command(() => { if (MoveCommand.IsBusy) MoveCommand.Cancel(); else Main.Modal = null; }, () => CanLeave);
+    }
+
+    string? problem;
+
+    public MainViewModel Main { get; }
+    public string To => ShownPath.Of(plan.To);
+    public bool Copies => plan.Copies;
+    public string CopyNote => Tr.F("This is another drive, so {0} is copied. That can take a while. The old copy stays until you delete it.", Durations.Size(plan.Bytes ?? 0));
+    public string? Problem => problem;
+    public bool HasProblem => problem != null;
+    /// Cancel closes the dialog, or stops a copy
+    public bool CanLeave => !MoveCommand.IsBusy || MoveCommand.CanCancel;
+    public BusyCommand MoveCommand { get; }
+    public Command CancelCommand { get; }
+
+    async Task MoveAsync(BusyCommand busy, CancellationToken cancel)
+    {
+        problem = null;
+        RaiseAll(nameof(Problem), nameof(HasProblem));
+        var shown = -1;
+        await Task.Run(() => Main.Service.MoveAsync(plan,
+            p =>
+            {
+                // (once for each percent, not for each megabyte of tens of GB)
+                var now = (int)(p * 100);
+                if (Interlocked.Exchange(ref shown, now) != now) Ui.Post(() => busy.Report(Tr.F("Copying… {0}%", now), p, canCancel: true));
+            },
+            text => Ui.Post(() => busy.Report(text, canCancel: false)), cancel), CancellationToken.None);
+        Moved = true;
+        Main.Host?.Close();
+    }
+
+    /// The new launcher runs: this window may close
+    public bool Moved { get; private set; }
 }
