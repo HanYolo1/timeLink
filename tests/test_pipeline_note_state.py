@@ -101,6 +101,7 @@ bool depth_aspect(VkFormat) { return true; }
 bool has_stencil(VkFormat) { return true; }
 bool gpl_libs_cached() { return false; }
 bool driver_faults_on() { return false; }
+bool program_modules_dropped(const Program&) { return false; }
 namespace driver_faults {
 struct Quarantine {
     enum { kReady, kBusy, kFaulted };
