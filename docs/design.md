@@ -366,7 +366,10 @@ rate. `tests/test_framegen_fixed_pace.py` runs the timing functions through a mo
    12 ms at 5120x2160), and a second queue of the graphics family takes turns with it on the GPU. A compute family's queue
    runs beside it (`RX_VK_PRESENT_QUEUE=1`, `vk_main.cpp` `create_device`): 0.1% of the frames under 2 ms, on the screen 4.9
    to 6.9 ms apart at 3x (p10 to p90). It is off by default since it gave a black screen on an RTX 4090 with an early 621
-   driver); turning it on for everyone needs that fault found first.
+   driver, and hung the GPU of an RTX 5070 Ti on 621.47 as DLSS Frame Gen started); turning it on for everyone needs that fault
+   found first. A present on the replay's queue also holds that queue's lock, and the game's submits wait for it: where they are
+   seen to (`gpu/vk/present_lock.h`), NVIDIA on Windows, the presents move to the second queue of the graphics family. Its presents
+   may still take turns on the GPU, but the game's submits go out meanwhile.
 6. **Under FIFO the made frames do not queue** (`gpu/vk/vk_framegen.cpp` `fifo_catch_up`, `fifo_pick`,
    `gpu/vk/vk_reflex.cpp` `fifo_min_interval_us`). FIFO shows one frame a refresh: when the game's frame rate times the
    multiplier passes the refresh, the frames queue in the sets taken ahead and their refresh slots, the game is held

@@ -23,6 +23,7 @@ static void require(bool ok,const char* why) { if(!ok) { std::fprintf(stderr,"FA
 struct Allocation { std::vector<uint8_t> cpu,visible; };
 using VmaAllocation=Allocation*;
 struct { VkDevice device{}; VkQueue queue{}; VkPhysicalDeviceProperties props{}; std::mutex present_mu; } dev;
+void submit_turn() { dev.present_mu.lock(); }   // (vk_replay.cpp: the wait for the presents is not looked at here)
 std::map<VkBuffer,Allocation> buffers;
 uintptr_t serial=100;
 template<class T> T handle() { return reinterpret_cast<T>(++serial); }
