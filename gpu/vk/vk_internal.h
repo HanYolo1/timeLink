@@ -109,6 +109,9 @@ struct Device {
     bool present_queue_supported = false;
     std::mutex present_queue_mu;
     uint32_t present_family = 0;   // (present_queue's family, the swapchain's images shared with it)
+    // (present_queue is a second queue of the replay's family, taken only while the submits wait for the presents under frame
+    // generation: present_lock.h. false: a compute family's, RX_VK_PRESENT_QUEUE=1, every present's)
+    bool present_queue_learned = false;
     // (timelink) the presenter thread's own queue (vk_replay.cpp, RX_VK_PRESENT_THREAD=0: none): a second queue of the replay's
     // family where it has one, else a queue of a compute family; no other thread submits or presents on it, so the presents never
     // take the replay's lock. VK_NULL_HANDLE, or a family that cannot present to the window: the presents stay on the game's

@@ -15,6 +15,7 @@
 #include <vector>
 using VmaAllocation = void*;
 struct { VkDevice device{}; VkQueue queue{}; std::mutex present_mu; } dev;
+void submit_turn() { dev.present_mu.lock(); }   // (vk_replay.cpp: the wait for the presents is not looked at here)
 VkSemaphore timeline = reinterpret_cast<VkSemaphore>(uintptr_t(1));
 uint64_t signaled = 20, gpu_done = 0, cpu_frames = 1;
 struct Bundle { uint64_t required; unsigned views = 0; bool image = false; };

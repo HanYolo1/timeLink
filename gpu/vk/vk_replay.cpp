@@ -48,6 +48,7 @@
 #include "vk_texture.h"
 #include "vk_xfer.h"
 #include "vk_present_rect.h"
+#include "present_lock.h"
 #include "vk_present_trace.h"
 
 #include "vk_internal.h"
@@ -273,6 +274,17 @@ void queue_flush_locked() {   // (dev.present_mu held)
     flush_reason = FR_OTHER;
     pend.cbs.clear(), pend.any_signal = false, pend.signal = 0, pend.rec = 0, pend.reflex = 0;
     pend_held.store(false, std::memory_order_release);
+}
+// (timelink) A submit's turn at the queue: takes dev.present_mu (its caller adopts it), the wait for it counted only where another
+// thread held it
+static std::atomic<int64_t> submit_turn_ns{0}, submit_turn_n{0};
+static int64_t lock_clock() { return std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
+static void submit_turn() {
+    if (dev.present_mu.try_lock()) return;
+    const int64_t t0 = lock_clock();
+    dev.present_mu.lock();
+    submit_turn_ns.fetch_add(lock_clock() - t0, std::memory_order_relaxed);
+    submit_turn_n.fetch_add(1, std::memory_order_relaxed);
 }
 void queue_flush() {
     std::lock_guard lk(dev.present_mu);
@@ -782,7 +794,8 @@ void submit_recording(Recording& r, bool signal_value = true, uint64_t signal_at
     }
     si.signalSemaphoreInfoCount = nsig;
     si.pSignalSemaphoreInfos = nsig ? signals : nullptr;
-    std::lock_guard lk(dev.present_mu);   // (one queue: submits and presents take turns)
+    submit_turn();   // (what the submits wait for the presents: present_lock.h)
+    std::lock_guard lk(dev.present_mu, std::adopt_lock);   // (one queue: submits and presents take turns)
     if (batch_on()) {
         // (NVIDIA Reflex: the batch is tagged with the game frame its first command buffer belongs to, read here. A batch that
         // spans two game frames counts as the first's; one begun before the frame's sleep returned (reflex_frame() 0) goes
@@ -4627,6 +4640,42 @@ void framelog_collect(int slot) {
 } // namespace
 std::atomic<uint32_t> present_kind{0};   // (vk_framegen.cpp: 1 while a made frame goes out)
 
+namespace {
+/// (timelink) Whether frame generation's presents go out on dev.present_queue now (present_lock.h), a present about to be made at
+/// `now`. present_image_mu is held: one present at a time
+bool presents_moved(int64_t now) {
+    static PresentLock lock;
+    static uint64_t generation = 0;
+    if (!framegen_on()) {
+        if (lock.moved()) logf("vk: frame generation off: presents on the replay's queue again");
+        lock.reset();
+        return false;
+    }
+    if (!lock.moved() && generation != dev.swapchain_generation) generation = dev.swapchain_generation, lock.reset();
+    if (lock.note(now, submit_turn_ns.load(std::memory_order_relaxed)))
+        logf("vk: the replay's submits waited %d%% of the time for frame generation's presents: presents on a second queue of "
+             "family %u from now on (RX_VK_PRESENT_QUEUE=0: never)", lock.share(), dev.present_family);
+    return lock.moved();
+}
+/// (timelink) The presents' calls and the submits' waits for them, logged every 600 presents while frame generation is on
+void present_call_note(int64_t ns, bool own_queue) {
+    static int64_t calls, own, sum, most, since, waited, waits;
+    if (!framegen_on()) { calls = 0; return; }
+    const int64_t now = lock_clock();
+    if (!calls++) {
+        since = now, own = sum = most = 0;
+        waited = submit_turn_ns.load(std::memory_order_relaxed), waits = submit_turn_n.load(std::memory_order_relaxed);
+    }
+    own += own_queue, sum += ns, most = std::max(most, ns);
+    if (calls < 600) return;
+    logf("vk: frame generation's presents (600 in %.1f s): %.2f ms each in the driver, %.1f at most, %lld on a queue of their own; "
+         "the replay's submits waited %.0f ms in all for the queue's lock, %lld times", (now - since) / 1e9, sum / 1e6 / calls,
+         most / 1e6, (long long)own, (submit_turn_ns.load(std::memory_order_relaxed) - waited) / 1e6,
+         (long long)(submit_turn_n.load(std::memory_order_relaxed) - waits));
+    calls = 0;
+}
+}  // namespace
+
 // (timelink) One thread in here at a time; the queue's own lock (dev.present_mu, the replay's submits take it too) is held only
 // for the submit and the present. Held over vkAcquireNextImageKHR and the fence, it stopped the replay's submits for as long as
 // the swapchain had no image free, twice a frame with frame interpolation.
@@ -5056,13 +5105,16 @@ static bool present_out(uint32_t index, std::unique_lock<std::mutex>& qk) {
     const auto copy_done = [&] { return (::vkx::vkWaitForFences)(dev.device, 1, &copy, VK_TRUE, 0) == VK_SUCCESS; };
     const bool copy_was_done = copy && copy_done();
     const int64_t present_t0 = fps_breakdown_on() ? fps_clock() : 0;
-    if (dev.present_queue_supported) {
+    const int64_t call_t0 = lock_clock();
+    const bool own_queue = dev.present_queue_supported && (!dev.present_queue_learned || presents_moved(call_t0));
+    if (own_queue) {
         qk.unlock();
         std::lock_guard pq(dev.present_queue_mu);
         res = vkQueuePresentKHR(dev.present_queue, &pi);
     } else {
         res = vkQueuePresentKHR(dev.queue, &pi);
     }
+    present_call_note(lock_clock() - call_t0, own_queue);
     if (present_t0) {
         const bool waited_gpu = copy && !copy_was_done && copy_done();
         fps_wait(waited_gpu ? fps_stats::kGpuWait : fps_stats::kPace, fps_clock() - present_t0);
@@ -5087,7 +5139,7 @@ namespace {
 void present_finish(VkResult res, bool on_presenter) {
     if (res < 0 && res != VK_ERROR_OUT_OF_DATE_KHR) {   // (a present that failed: said, a few times)
         static int logged;
-        if (logged++ < 8) logf("vk: present failed (VkResult %d%s)", (int)res, dev.present_queue_supported ? ", on the presents' own queue" : "");
+        if (logged++ < 8) logf("vk: present failed (VkResult %d%s)", (int)res, dev.present_queue_supported && !dev.present_queue_learned ? ", on the presents' own queue" : "");
     }
     frame_log_present();
     if (on_presenter && res == VK_ERROR_SURFACE_LOST_KHR) presenter_surface_lost.store(true, std::memory_order_release);
