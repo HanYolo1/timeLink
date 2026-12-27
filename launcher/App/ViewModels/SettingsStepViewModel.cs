@@ -282,9 +282,9 @@ public sealed class SettingsStepViewModel : ViewModelBase, IWizardPage
 
     public bool ShowEstimate => !Short;
     public string SpaceWarning => Tr.F("{0} is too full for the build. Change the game folder.", Drive);
-    // (this PC's estimate from its CPU threads: BuildForecast, measured on nightly-56; the build step then corrects it as it goes)
+    // (from this PC's earlier builds and what this one keeps of them, else its CPU threads: StageForecast; the build step corrects it as it goes)
     public string Estimate => Tr.F(s.PrepareShaders ? "{0} on this PC, shaders included" : "{0} on this PC",
-                                   Durations.About(BuildForecast.Total(download: true, s.PrepareShaders, BuildThreads(s))));
+                                   Durations.About(Job.Forecast().Total(download: true, s.PrepareShaders)));
 
     /// The threads a build may use: the Build workers setting, else the PC's
     public static int BuildThreads(LauncherSettings settings) =>
