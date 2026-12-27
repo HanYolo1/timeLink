@@ -169,10 +169,10 @@
               <c:Icon Grid.Column="2" Kind="chevronRight" Width="16" Height="16" Foreground="{StaticResource InkFaintText}" VerticalAlignment="Center"/>
             </Grid>
           </Button>
-          <Grid ColumnDefinitions="Auto,*" ColumnSpacing="6" Margin="0,14,0,0" IsVisible="{Binding HeroHasUpdate}">
+          <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,14,0,0" IsVisible="{Binding HeroHasUpdate}">
             <c:Icon Kind="arrowUp" Width="15" Height="15" Foreground="{StaticResource BrandInk}" VerticalAlignment="Center"/>
-            <TextBlock Grid.Column="1" FontSize="13" Foreground="{StaticResource BrandInk}" Text="{Binding HeroUpdate}" TextWrapping="Wrap" VerticalAlignment="Center"/>
-          </Grid>
+            <TextBlock FontSize="13" MaxWidth="279" Foreground="{StaticResource BrandInk}" Text="{Binding HeroUpdate}" TextWrapping="Wrap" VerticalAlignment="Center"/>
+          </StackPanel>
           <StackPanel Orientation="Horizontal" Spacing="12" Margin="0,26,0,0">
             <Button Classes="go" Command="{Binding PlayDefaultCommand}">
               <StackPanel Orientation="Horizontal" Spacing="8">
