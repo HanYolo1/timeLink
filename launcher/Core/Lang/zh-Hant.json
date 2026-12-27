@@ -67,7 +67,7 @@
   "The launcher could not update itself: {0}": "啟動器無法自行更新：{0}",
   "not built: its game is missing": "未建置：缺少遊戲",
   "Your default version. {0}.": "你的預設版本。{0}。",
-  "{0} is out on the {1} channel.": "{1}通道已推出 {0}。",
+  "Game update available: {0}": "有可用的遊戲更新：{0}",
   "{0} versions use {1} in {2}.": {
     "other": "{0} 個版本佔用 {2} 中的 {1}。"
   },
