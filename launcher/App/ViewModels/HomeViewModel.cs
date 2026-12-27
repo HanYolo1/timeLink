@@ -31,7 +31,7 @@ public sealed class BuildItemViewModel : ViewModelBase
     public bool IsDeleting { get; }
 
     public BuildEntry Entry { get; }
-    public IReadOnlyList<SaveSlot> Saves { get; }
+    public IReadOnlyList<SaveSlot> Saves { get; internal set; }
     /// The version as players see it (a nightly: "Nightly 2029 · c544828f", Versions.Shown), else the build's name
     public string Version => Entry.Version is { } v ? Versions.Shown(v) : Entry.Name;
     public string Channel => UpdatePolicy.ChannelOf(Entry.Channel, Entry.Version);
@@ -408,6 +408,17 @@ public sealed class HomeViewModel : ViewModelBase
         UpdateDefaultCommand.Changed();
         UpdateLauncherCommand.Changed();
         Service.Measure(() => { foreach (var b in Builds) b.RaiseMeta(); Raise(nameof(Footer)); });
+    }
+
+    /// The saves read again, for the window coming forward: the game may have saved since (it runs beside the launcher, and nothing
+    /// says here when it closes), and the date of the last save would stay the old one. The rows are kept: a click that brought
+    /// the window forward still lands on its button
+    public void RereadSaves()
+    {
+        var saves = Service.SaveSlots();
+        if (Builds.All(b => b.Saves.SequenceEqual(saves))) return;
+        foreach (var b in Builds) b.Saves = saves;
+        Raise(nameof(HeroSaves));
     }
 
     /// The update check, in the background: a failure is one quiet line, never a stop. Asked while one runs (the launcher's channel

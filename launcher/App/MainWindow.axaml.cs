@@ -21,6 +21,8 @@ public sealed partial class MainWindow : Window, IWindowHost
         // (pages cross-fade quickly; with less motion asked for, they change at once and nothing in the window animates)
         if (Motion.Reduced) Classes.Add("still");
         Pages.PageTransition = Motion.Reduced ? null : new CrossFade(TimeSpan.FromMilliseconds(140));
+        // (back from the game: the home shows the last save, which the game may have made since)
+        Activated += (_, _) => (DataContext as MainViewModel)?.Home.RereadSaves();
         TitleBar.PointerPressed += (_, e) =>
         {
             if (e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) BeginMoveDrag(e);
