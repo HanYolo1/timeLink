@@ -146,6 +146,9 @@ struct State {
     // (a fixed multiplier's sets on the game's timeline: the delay past their lead (pace_lead) that the GPU asks for,
     // pace_delay. The display thread writes it, framegen_record reads it)
     std::atomic<int64_t> late_ns{0};
+    // (Auto: the rate to run at where the display takes less than it says, mHz, 0: what it says (taken_rate_note). The display
+    // thread writes it, framegen_record reads it)
+    std::atomic<int> taken_mhz{0};
 } fg;
 
 // Used only by present_image, whose lock serializes direct and interpolated presents.
@@ -192,8 +195,8 @@ int multiplier() {   // (the Insert menu's, as it runs: framegen_now; 1 Auto (it
 int auto_slots(int64_t last, int64_t now, int64_t period, int64_t& next, float* t, int64_t* at, int most) {
     if (now <= last || period <= 0) return 0;
     if (next <= last || next > now + period) next = now;
-    int n = 0;
-    for (; next <= now; next += period)
+    int n = 0, refreshes = 0;
+    for (; next <= now; next += period, refreshes++)
         if (n < most) t[n] = (float)(next - last) / (float)(now - last), at[n++] = next;
     // A refresh within a quarter period of the game's frame shows that frame itself: at the game's rate the frames come
     // a little early or late (jitter), and without this nearly every refresh got a made frame at t near 1 and some game
@@ -207,7 +210,49 @@ int auto_slots(int64_t last, int64_t now, int64_t period, int64_t& next, float* 
     } else if (n > 0 && now - (next - period) < snap) {
         t[n - 1] = 1.0f, at[n - 1] = now, next += (now - (next - period)) / 8;
     }
+    // (more refreshes than the most: the frames at even steps across the interval, the game's last. At the first refreshes
+    // of it they came together right after the game frame before, and the picture then stood still: 4 frames within 4 ms of
+    // 16.7 on a streaming host's virtual display that says 1000 Hz)
+    if (refreshes > most)
+        for (int k = 0; k < n; k++) t[k] = (float)(k + 1) / (float)n, at[k] = last + (now - last) * (k + 1) / n;
     return n;
+}
+
+/// (timelink) Auto: the frames a second the display really takes, where that is well under the refresh Windows gives. A
+/// streaming host's virtual display says 1000 Hz while the stream (or a frame limiter) takes 120: Auto made 4 frames for
+/// each of the game's, the presents waited, and the game was held to 30 fps by its own made frames (RTX 5070 Ti, a 120 Hz
+/// stream: 120 shown a second, the game 60 fps again once Auto was off). Each frame Auto shows (shown) and the time its
+/// copy and present calls took (held) are noted. Over three half seconds in a row in which the calls took over half of
+/// the time and the frames came at under 4/5 of the rate Auto runs at (rate_mhz), the highest of the three is the rate
+/// (taken, 0: the display's own). The answer is the rate to run at from here, mHz, 0 as before: taken, and 9/10 of it after
+/// a half second in which the calls still took over half of the time. At taken itself a queue once full stays full: the game
+/// at 30 fps gives 4 frames each time and they take all of 120. A display that takes what it says never gets there
+struct TakenRate {
+    int64_t since = 0, held = 0;
+    int shown = 0, windows = 0, best = 0, taken = 0;
+};
+int taken_rate_note(TakenRate& r, int64_t now, int64_t held, bool shown, int rate_mhz) {
+    if (!r.since || now - r.since > 1000000000) {   // (the first, or a gap: a load, Auto off meanwhile)
+        const int taken = r.taken;   // (known from before the gap)
+        r = TakenRate{};
+        r.since = now, r.taken = taken;
+        return 0;
+    }
+    r.held += held, r.shown += shown;
+    const int64_t window = now - r.since;
+    if (window < 500000000) return 0;
+    const int mhz = (int)(r.shown * 1000000000000ll / window);
+    const bool waits = r.held * 2 > window, full = mhz > 0 && waits && mhz * 5ll < rate_mhz * 4ll;
+    r.since = now, r.held = 0, r.shown = 0;
+    r.windows = full ? r.windows + 1 : 0;
+    r.best = full ? std::max(r.best, mhz) : 0;
+    if (r.windows == 3) r.taken = r.best, r.windows = r.best = 0;
+    return waits ? (int)(r.taken * 9ll / 10) : r.taken;
+}
+/// The refresh Auto runs at, mHz: the display's (told; 60 Hz where not known), or what it was seen to take (taken; 0: all)
+int auto_rate_mhz(int told, int taken) {
+    const int mhz = told > 0 ? told : 60000;
+    return taken > 0 ? std::min(mhz, taken) : mhz;
 }
 
 /// (timelink) A fixed multiplier's set on the game's own timeline: of its made + 1 frames, frame k is shown at its place
@@ -784,6 +829,13 @@ void display_main() {
         int64_t refresh = 0;   // (on the game's timeline: the display's refresh, ns, for fifo_slot; 0 not known)
         PendingPresent pending[kMaxMult];
     };
+    // (Auto's frames' calls, taken_rate_note: what the display told and the swapchain when the rate was learned, for a new one)
+    static const char* taken_env = getenv("RX_VK_FG_AUTO_TAKEN");
+    const bool taken_off = taken_env && env_value_off(taken_env);
+    TakenRate rate;
+    int rate_told = 0;
+    uint64_t rate_chain = 0;
+    int64_t copies_ns = 0;   // (this set's copies' calls, noted with its first present)
     Taken taken[2];   // (the set being shown, and the next one, taken early: take_early)
     int held = 0;
     // A fixed multiplier's set at its times on the game's timeline (by_time): fixed_on_timeline. Its game[] marks its
@@ -886,7 +938,9 @@ void display_main() {
         if (s.ahead) {
             static bool said;
             if (!said) said = true, logf("vk: present ahead: a set's copies submitted at once, its presents on time");
+            const int64_t t0 = s.auto_timed ? now_ns() : 0;
             copy_up_to(s, room);
+            if (t0) copies_ns += now_ns() - t0;
         }
         // (fifo_slot's refresh; whether the swapchain is FIFO is read at each present: it is made again for a new mode. Asked
         // after the copies: once a second it asks Windows, which is not the first copy's time, taken in copy)
@@ -1001,19 +1055,39 @@ void display_main() {
             }
             while (now_ns() < due) SwitchToThread();
             const int64_t t = now_ns();
+            // (Auto: how long the present's calls take, once it returned, shown or not: whether the display takes the frames)
+            const auto note_taken = [&](bool shown) {
+                if (!s.auto_timed || taken_off) return;
+                const int told = display_refresh_mhz();
+                if (told != rate_told || dev.swapchain_generation != rate_chain) {   // (another display, mode or V-Sync: learned again)
+                    rate_told = told, rate_chain = dev.swapchain_generation, rate = TakenRate{};
+                    fg.taken_mhz.store(0, std::memory_order_relaxed);
+                }
+                const int64_t end = now_ns(), held_ns = end - t + copies_ns;
+                copies_ns = 0;
+                const int was = rate.taken;
+                if (const int runs = taken_rate_note(rate, end, held_ns, shown, auto_rate_mhz(told, was)))
+                    fg.taken_mhz.store(runs, std::memory_order_relaxed);
+                if (rate.taken != was)
+                    logf("vk: frame interpolation: Auto: the display says %.2f Hz but takes %.1f frames a second (a stream or a "
+                         "frame limiter?): Auto makes frames for that (RX_VK_FG_AUTO_TAKEN=0: off)", told / 1000.0, rate.taken / 1000.0);
+            };
             if (t > slot + 1000000) slot = t;   // (presented late, the next set taken meanwhile: the next a refresh after it)
             if (s.ahead) {
                 if (!present_commit(s.pending[k])) {   // (not shown: the line goes on, and the overlay and the counts leave it out)
+                    note_taken(false);
                     next_show = t + s.step;
                     slot = slot_was;   // (nothing shown: its slot is not taken)
                     continue;
                 }
+                note_taken(true);
             } else {
                 present_kind.store(timed ? (j.set->game[f] ? 0 : 1) : f < j.set->made ? 1 : 0);
                 // (NVIDIA Reflex: the set's game frame is presented as the game frame it was made at, made frames as none)
                 reflex_present_frame = (timed ? j.set->game[f] : f == j.set->made) ? j.set->reflex_id : 0;
                 antilag_present_frame = (timed ? j.set->game[f] : f == j.set->made) ? j.set->antilag_id : 0;
                 present_image(j.set->frame[f].image, fg.w, fg.h, nullptr, j.set->frame[f].view, fg.color_format);
+                note_taken(true);
             }
             fg_latency_note(j.at, t, timed ? j.set->game[f] : f == j.set->made, j.set->reflex_id,
                             s.ahead ? s.pending[k].swapchain : VK_NULL_HANDLE, s.ahead ? s.pending[k].swapchain_generation : 0);   // (RX_VK_FG_LATENCY_LOG)
@@ -1803,8 +1877,8 @@ bool framegen_record(VkCommandBuffer cmd, VkImageView src, uint32_t sw, uint32_t
     set->shown = -1;
     set->by_time = false;   // (a reused set: only a fixed multiplier's below sets it)
     if (auto_rate) {   // (Auto: a frame for each of the display's refreshes, at its own time)
-        const int mhz = display_refresh_mhz();
-        const int64_t period = (int64_t)(1e12 / (mhz > 0 ? mhz : 60000));
+        const int mhz = auto_rate_mhz(display_refresh_mhz(), fg.taken_mhz.load(std::memory_order_relaxed));
+        const int64_t period = (int64_t)(1e12 / mhz);
         float t[kMaxMult];
         int64_t at[kMaxMult];
         int n;
