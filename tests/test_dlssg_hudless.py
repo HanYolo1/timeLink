@@ -541,7 +541,7 @@ int main(int argc, char** argv) {
 }
 '''
 
-FG_OPTIONAL = ("bool dlss_fg_takes_hud(", "bool framegen_hud_wanted(")   # (the fix's: cut where the source has them)
+FG_OPTIONAL = ("int auto_rate_mhz(", "bool dlss_fg_takes_hud(", "bool framegen_hud_wanted(")   # (the fix's: cut where the source has them)
 HUD_OPTIONAL = ("bool hud_ui(", "bool hudless_pq(", "const DlssFgHud* hud_for_dlss_fg(")
 DLSS_OPTIONAL = ("bool dlss_fg_hudless_wanted(", "bool dlss_fg_uir(")
 
