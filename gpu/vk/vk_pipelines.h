@@ -23,7 +23,7 @@ struct NoteRef {
     uint32_t vattr[16]{};
     uint8_t color_types[8]{};
 };
-/// Every note's reference, read by position (26 KB a note: none is read whole)
+/// Every note's reference, read in the file's order
 std::vector<NoteRef> pipe_notes_refs();
 std::vector<uint64_t> program_cache_compute_keys();   // (vk_progcache.cpp: the kept compute programs, for the first start's warm)
 std::string load_fallback_path();   // (timeLink_load_start.txt beside the notes: load_default.h)

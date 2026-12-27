@@ -1,6 +1,7 @@
 // Draws and dispatches (vk_draw.cpp).
 #pragma once
 
+#include <cstring>
 #include <memory>
 #include <vector>
 
@@ -11,13 +12,45 @@ namespace mkwvk {
 /// Something other than the draw path pushed or bound descriptors in the recording (its next push is whole)
 void descriptors_disturbed();
 
+/// (timelink) What a graphics pipeline takes of the draw's state (build_graphics and pipeline_key read these and nothing else of
+/// NvnState: tests/test_pipeline_note_state.py). A note held the whole state, 27 KB of it, most of it textures and buffers no
+/// pipeline is made from: 671 MB of notes for 24,700 pipelines, all read into memory by the precompile. Its values as whole words,
+/// so that any bytes a file holds can be read as one
+struct NoteState {
+    uint64_t blend[8]{};
+    uint32_t vattr[16]{};
+    nvn_vs_st vstream[16]{};
+    int32_t nvattr = 0;
+    uint32_t blend_en = 0, chmask = 0, poly_mode = 0, depth_clamp = 0, a2c = 0;
+
+    NoteState() = default;
+    NoteState(const NvnState& s) {
+        static_assert(sizeof s.blend == sizeof blend && sizeof s.vattr == sizeof vattr && sizeof s.vstream == sizeof vstream);
+        std::memcpy(blend, s.blend, sizeof blend);
+        std::memcpy(vattr, s.vattr, sizeof vattr);
+        std::memcpy(vstream, s.vstream, sizeof vstream);
+        nvattr = s.nvattr, blend_en = s.color.blend_en, chmask = s.chmask.mask, poly_mode = s.poly.mode;
+        depth_clamp = s.depth_clamp, a2c = s.ms.a2c;
+    }
+    /// The state to build the pipeline from: the rest of it as a blank one has it
+    operator NvnState() const {
+        NvnState s;
+        std::memcpy((void*)s.blend, blend, sizeof blend);
+        std::memcpy(s.vattr, vattr, sizeof vattr);
+        std::memcpy(s.vstream, vstream, sizeof vstream);
+        s.nvattr = nvattr, s.color.blend_en = blend_en, s.chmask.mask = chmask, s.poly.mode = poly_mode;
+        s.depth_clamp = depth_clamp != 0, s.ms.a2c = (uint8_t)a2c;
+        return s;
+    }
+};
 /// A graphics pipeline as timeLink_pipelines.bin keeps it (the precompile's notes): what built it
 struct PipeNote {
     uint64_t key, prog, variant;
     uint32_t topo, n, samples, depth_format, has_depth;
     uint32_t color_format[8];
-    NvnState s;
+    NoteState s;
 };
+static_assert(sizeof(PipeNote) == 360, "a record of timeLink_pipelines.bin");
 /// (vk_predict.cpp) What the prediction left out: pipelines whose vertex layout or targets have types the program was not made for
 /// (no draw asks for them), and the program variants left with none; and the notes whose own types do not fit (0: else the rule
 /// that leaves them out is wrong)

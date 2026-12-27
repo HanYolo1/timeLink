@@ -46,6 +46,7 @@ std::string pipe_notes_path() { return dir + "notes"; }
 std::string computes_path() { return dir + "computes"; }
 std::string state_list_path(const char* name) { return dir + name; }
 uint64_t program_cache_stamp() { return 77; }
+void pipe_notes_carry_over() {}   // (tests/test_pipeline_note_state.py)
 bool programs_load_at_create() { return create; }
 bool env_on(const char*) { return no_list; }
 '''
