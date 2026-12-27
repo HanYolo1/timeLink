@@ -160,7 +160,7 @@ public static class HookshotSettings
     /// without the line (gpu/vk/vk_menu.cpp menu_init's !v2); key_y and key_zl: the mouse's buttons added (host/nn_hid.c
     /// binds_load); descriptor_reuse, menu_shortcut, ultrawide: menu_init's version < 4, 5, 6 (and vk_draw.cpp menu_env_on,
     /// host/hos_wide_size.h hos_aspect_on). Checked against timeLink's options_version 6
-    static readonly (string Key, int Since)[] Migrated =
+    internal static readonly (string Key, int Since)[] Migrated =
     {
         ("game_speed", 0), ("key_y", 3), ("key_zl", 3), ("descriptor_reuse", 4), ("menu_shortcut", 5), ("ultrawide", 6),
     };

@@ -1,6 +1,7 @@
 # Settings
 
-Everything you can change is in timeLink's in-game menu: graphics, sound, gameplay and controls. Pick a starting point
+Everything you can change is in timeLink's in-game menu: graphics, sound, gameplay and controls. Most of it is in the
+launcher too, under [Game settings](#without-starting-the-game). Pick a starting point
 below, then look up any single setting in the list at the bottom.
 
 ## Open the menu
@@ -17,6 +18,13 @@ example to leave <kbd>Insert</kbd> to another overlay.
 Your choices are saved as you go, in `timeLink_options.ini` in the game folder. A setting marked **After a restart**
 applies the next time the game starts: when you close the menu it asks whether to restart. **Later** keeps the change
 for next time; **Restart now** starts the game again, and you lose any progress since your last save.
+
+### Without starting the game
+
+The launcher changes most of these settings too: **Game settings** on its home page, while the game is closed. It is the
+same file, so a change shows in the in-game menu at the next start. Start a new version once first, so that the game can
+pick settings for your PC. Button and key bindings, the graphics card, the menu's language and the Debug tab are only in
+the in-game menu.
 
 ## Good starting points
 

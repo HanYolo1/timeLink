@@ -74,6 +74,7 @@ static partial class Program
         HookshotChecks(fixtures);
         HookshotSettingsChecks();
         SettingsCarryChecks();
+        GameSettingsChecks();
         Utf8Checks();
         await ScreenChecks();
         await BusyChecks(Path.GetFullPath(Path.Combine(fixtures, "..", "..")));
