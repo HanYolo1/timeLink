@@ -97,6 +97,10 @@ static bool take_key_press(int key) {
 }
 static struct { bool (*take_key_press)(int); float (*aspect_ratio)(); } queue_host{take_key_press, nullptr}, *host;
 
+static int listening;
+static bool screenshot_pressed(bool) { return false; }   // (the Screenshot key: test_screenshot.py)
+static int screenshots_folder;
+static void screenshot_take(int) {}
 static bool keyboard_toggle(int mode, int key, bool queued, bool has_focus = true) {
     opts.menu_shortcut = mode;
     focused = has_focus;
@@ -130,7 +134,7 @@ static void test_keyboard() {
 
 // (menu_tick's Esc block, after the keys are read: what it reaches, stubbed)
 static std::atomic<bool> open_now;
-static int page, ask_sel, listening;
+static int page, ask_sel;
 static bool changed, tune_mode;   // (tune_mode: the compact bar, open; it opens when its key is held as the menu opens)
 static bool compact_key_held;     // (menu_tick's tune_down: Right Shift, or Right Ctrl, held)
 static bool restart_ask() { return false; }

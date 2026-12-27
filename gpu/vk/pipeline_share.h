@@ -147,9 +147,9 @@ inline std::string share_zip(const std::string& list, const std::string& lines, 
     return zip({{kListName, list}, {kReportName, report_text(lines)}}, dos_date, dos_time);
 }
 
-/// The Downloads folder named in user-dirs.dirs' text (XDG_DOWNLOAD_DIR="$HOME/Downloads"), with $HOME as home; "" when it names
-/// none, or only the home folder
-inline std::string xdg_download_dir(const std::string& text, const std::string& home) {
+/// A folder named in user-dirs.dirs' text (name XDG_DOWNLOAD_DIR: XDG_DOWNLOAD_DIR="$HOME/Downloads"), with $HOME as home; ""
+/// when it names none, or only the home folder
+inline std::string xdg_user_dir(const std::string& text, const std::string& home, const std::string& name) {
     size_t at = 0;
     while (at < text.size()) {
         size_t end = text.find('\n', at);
@@ -157,7 +157,7 @@ inline std::string xdg_download_dir(const std::string& text, const std::string& 
         std::string line = text.substr(at, end - at);
         at = end + 1;
         const size_t k = line.find_first_not_of(" \t");
-        if (k == std::string::npos || line.compare(k, 16, "XDG_DOWNLOAD_DIR")) continue;
+        if (k == std::string::npos || line.compare(k, name.size(), name)) continue;
         const size_t q0 = line.find('"'), q1 = line.rfind('"');
         if (q0 == std::string::npos || q1 <= q0) continue;
         std::string d = line.substr(q0 + 1, q1 - q0 - 1);
@@ -167,6 +167,9 @@ inline std::string xdg_download_dir(const std::string& text, const std::string& 
         return d;
     }
     return "";
+}
+inline std::string xdg_download_dir(const std::string& text, const std::string& home) {
+    return xdg_user_dir(text, home, "XDG_DOWNLOAD_DIR");
 }
 
 }  // namespace mkwvk::pipeline_share
