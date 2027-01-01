@@ -253,6 +253,141 @@ int main(int argc, char** argv) {
 START_SUBMIT = "bool submit_retry_on() {"
 END_SUBMIT = "// ---- (timelink) recordings by number"
 
+PRESENT_FAIL = r"""
+#include <atomic>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <mutex>
+#include <stdexcept>
+
+using VkResult = int;
+using VkDevice = int;
+using VkFence = int;
+using VkSemaphore = int;
+enum {
+    VK_SUCCESS = 0,
+    VK_ERROR_OUT_OF_DEVICE_MEMORY = -2,
+    VK_ERROR_OUT_OF_HOST_MEMORY = -1,
+    VK_NULL_HANDLE = 0,
+    VK_STRUCTURE_TYPE_FENCE_CREATE_INFO = 8,
+    VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO = 9,
+    VK_FENCE_CREATE_SIGNALED_BIT = 1,
+};
+struct VkFenceCreateInfo { int sType; const void* pNext; unsigned flags; };
+struct VkSemaphoreCreateInfo { int sType; const void* pNext; unsigned flags; };
+struct Frame { VkFence done; VkSemaphore acquired; };
+struct LogSlot { bool used; };
+struct { uint32_t width, height; } swap_extent_val{1280, 720};
+struct {
+    VkDevice device = 1;
+    struct { uint32_t width = 1280, height = 720; } swap_extent;
+    std::atomic<uint64_t> swap_resize{0};
+    std::mutex present_mu;
+} dev;
+LogSlot log_slots[3];
+
+static bool drain_saw_unlocked = false;
+static int drains = 0, creates = 0, retires = 0, idles = 0;
+static int fences_created = 0, fences_signaled = 0, fences_destroyed = 0, last_destroyed_fence = 0;
+static int sems_created = 0, sems_destroyed = 0, last_destroyed_sem = 0;
+static int next_handle = 100;
+static bool create_swap_ok = true;
+static bool fence_ok = true;
+static bool sem_ok = true;
+
+struct FatalError : std::runtime_error { using std::runtime_error::runtime_error; };
+static void logf(const char*, ...) {}
+[[noreturn]] static void replay_fatal(const char* why) { throw FatalError(why); }
+static void present_thread_drain() {
+    drains++;
+    if (dev.present_mu.try_lock()) {
+        drain_saw_unlocked = true;
+        dev.present_mu.unlock();
+    } else {
+        drain_saw_unlocked = false;
+    }
+}
+static bool create_swapchain(uint32_t, uint32_t) { creates++; return create_swap_ok; }
+static void retire_swapchain() { retires++; }
+static void device_wait_idle_locked() { idles++; }
+static VkResult vkCreateFence(VkDevice, const VkFenceCreateInfo* ci, const void*, VkFence* out) {
+    if (!fence_ok) return VK_ERROR_OUT_OF_HOST_MEMORY;
+    fences_created++;
+    if (ci->flags & VK_FENCE_CREATE_SIGNALED_BIT) fences_signaled++;
+    *out = ++next_handle;
+    return VK_SUCCESS;
+}
+static void vkDestroyFence(VkDevice, VkFence f, const void*) { fences_destroyed++; last_destroyed_fence = f; }
+static VkResult vkCreateSemaphore(VkDevice, const VkSemaphoreCreateInfo*, const void*, VkSemaphore* out) {
+    if (!sem_ok) return VK_ERROR_OUT_OF_HOST_MEMORY;
+    sems_created++;
+    *out = ++next_handle;
+    return VK_SUCCESS;
+}
+static void vkDestroySemaphore(VkDevice, VkSemaphore s, const void*) { sems_destroyed++; last_destroyed_sem = s; }
+
+/* PRESENT_SUBMIT_FAILED */
+
+static int failures = 0;
+static void expect(bool ok, const char* what) {
+    if (!ok) failures++, std::printf("FAIL: %s\n", what);
+}
+static void reset_state() {
+    drain_saw_unlocked = false;
+    drains = creates = retires = idles = 0;
+    fences_created = fences_signaled = fences_destroyed = last_destroyed_fence = 0;
+    sems_created = sems_destroyed = last_destroyed_sem = 0;
+    dev.swap_resize.store(0);
+    create_swap_ok = fence_ok = sem_ok = true;
+}
+
+int main() {
+    {
+        reset_state();
+        Frame f{10, 20};
+        log_slots[1].used = true;
+        std::unique_lock qk(dev.present_mu);
+        present_submit_failed(f, 1, VK_ERROR_OUT_OF_DEVICE_MEMORY, qk);
+        expect(qk.owns_lock(), "returns with dev.present_mu locked");
+        expect(drains == 1 && drain_saw_unlocked, "drains presenter thread with dev.present_mu unlocked");
+        expect(creates == 1 && retires == 0 && idles == 1, "recreates swapchain and waits idle");
+        expect(!log_slots[1].used, "clears framelog used flag");
+        expect(fences_created == 1 && fences_signaled == 1 && fences_destroyed == 1 && last_destroyed_fence == 10 && f.done != 10,
+               "replaces f.done with a new signalled fence");
+        expect(sems_created == 1 && sems_destroyed == 1 && last_destroyed_sem == 20 && f.acquired != 20,
+               "replaces f.acquired with a fresh semaphore");
+        expect(dev.swap_resize.load() == 0, "does not queue swap_resize when create_swapchain succeeded");
+    }
+    {
+        reset_state();
+        create_swap_ok = false;
+        Frame f{30, 40};
+        std::unique_lock qk(dev.present_mu);
+        present_submit_failed(f, 0, VK_ERROR_OUT_OF_DEVICE_MEMORY, qk);
+        expect(retires == 1 && idles == 1, "retires old swapchain when create_swapchain fails");
+        expect(dev.swap_resize.load() == (((uint64_t)1280 << 32) | 720), "queues swap_resize retry on create_swapchain failure");
+        expect(fences_signaled == 1 && f.done != 30 && f.acquired != 40, "still recovers fence and acquire semaphore");
+    }
+    {
+        reset_state();
+        fence_ok = false;
+        Frame f{50, 60};
+        bool threw = false;
+        try {
+            std::unique_lock qk(dev.present_mu);
+            present_submit_failed(f, 2, VK_ERROR_OUT_OF_HOST_MEMORY, qk);
+        } catch (const FatalError&) {
+            threw = true;
+        }
+        expect(threw, "calls replay_fatal instead of leaving unsignalled fence to deadlock");
+    }
+    if (failures) return 1;
+    std::printf("present_submit_failed: ok\n");
+    return 0;
+}
+"""
+
 
 def compile_and_run(cxx, source, temp, name, runs, includes=()):
     cpp, exe = Path(temp) / (name + ".cpp"), Path(temp) / (name + ".exe")
@@ -282,6 +417,13 @@ def check_source():
                             "recorder, whose part's submit waits for that lock" % destroy)
     if "vkQueueWaitIdle(dev.queue);" not in give or "texture_memory_refused();" not in give:
         problems.append("submit_give_back waits for the GPU and tells the next present")
+    image = block(replay, "void present_image(")
+    sub = image.find("res = submit_or_retry(si, f.done);")
+    fail = image.find("present_submit_failed(f, log_slot, res, qk);")
+    defer = image.find("if (present_defer_into)")
+    out = image.find("present_out(index, qk);")
+    if not (0 <= sub < fail < defer < out):
+        problems.append("present_image must recover failed submit_or_retry via present_submit_failed before deferring or presenting")
     tex = (VK / "vk_texture.cpp").read_text(encoding="utf-8")
     frame = block(tex, "void texture_frame(uint64_t completed)")
     took = frame.find("const bool refused = memory_refused.exchange(false, std::memory_order_relaxed);")
@@ -316,6 +458,8 @@ def main():
         failed |= compile_and_run(a.cxx, submit, temp, "submit",
                                   [(["on"], env_clear), (["off"], {**env_clear, "RX_VK_SUBMIT_RETRY": "0"}), (["refuse"], {"RX_VK_TEST_SUBMIT_REFUSE": "1"})],
                                   includes=[VK])
+        pfail = PRESENT_FAIL.replace("/* PRESENT_SUBMIT_FAILED */", block(replay, "void present_submit_failed("))
+        failed |= compile_and_run(a.cxx, pfail, temp, "present_fail", [([], {})])
     for problem in check_source():
         print("FAIL:", problem)
         failed = 1
