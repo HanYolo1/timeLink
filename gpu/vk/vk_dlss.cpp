@@ -19,6 +19,7 @@
 // libnvidia-ngx.so). It is never put beside the game: a copy there would be loaded in place of the driver's.
 #include "vk_dlss.h"
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cmath>
@@ -73,6 +74,15 @@ DlssWhy dlss_why() {
     return w < 0 ? DLSS_OK : (DlssWhy)w;
 }
 
+bool dlss_fg_hudless_wanted() {
+    static const bool on = env_switch("RX_VK_DLSS_FG_HUDLESS") != 0;
+    return on;
+}
+bool dlss_fg_uir() {
+    static const bool on = env_switch("RX_VK_DLSS_FG_UIR") > 0;
+    return on && dlss_fg_hudless_wanted();
+}
+
 #ifdef TIMELINK_NGX
 
 namespace {
@@ -96,8 +106,14 @@ struct State {
     bool feature_aa = false;
     uint64_t features_made = 0;      // (how many times: a feature made again in play costs a stall, so each says why)
     // (the preset, output and HDR a creation failed for: not tried again each frame, but once any of them changes, so the
-    // menu's DLSS rows bring DLSS back without a restart. 0: none failed)
-    uint64_t refused = 0;
+    // menu's DLSS rows bring DLSS back without a restart. Out of video memory is often temporary, so that one is tried
+    // again after a bounded interval (dlss_checks::retry). 0: none failed)
+    dlss_checks::retry::Refusal refusal;
+    // (the largest render size it was made for, width << 16 | height (upscale_input_largest; 0: the game's own dynamic size),
+    // and that size held a moment: a new feature for another, not one for each Render resolution step passed)
+    unsigned feature_size = 0;
+    dlss_checks::PresetSettle size_settle;
+    unsigned full_frames_held = 0;   // (full-size frames in a row not given to a feature made for a smaller size: prepare)
     // (the last evaluation's result, and how many times in a row it failed that way: what its log line is spaced by)
     NVSDK_NGX_Result eval_result = NVSDK_NGX_Result_Success;
     uint64_t eval_repeats = 0;
@@ -334,9 +350,27 @@ int prepare(VkCommandBuffer cmd, uint32_t rw, uint32_t rh, uint32_t ow, uint32_t
     // (RX_VK_DLSS_HDR=0: the LDR feature and the clamped colour with Native too, as before this; for comparisons)
     static const bool hdr_allowed = !getenv("RX_VK_DLSS_HDR") || atoi(getenv("RX_VK_DLSS_HDR")) != 0;
     const bool hdr = hdr_allowed && present_native_pq.load(std::memory_order_relaxed);
+    // (timelink) (the largest render size it is given now: a fixed Render resolution step's, the output's for DLAA. NGX keeps
+    // the internal buffers of a feature's largest evaluation and never shrinks them, and presets L and M cost what those buffers
+    // hold, not the frame's size (NVIDIA's DLSS programming guide 310.6.0, 3.2.2.1): the feature is made for this size, and
+    // made again once another one has held a moment, the step down from 92 % to 67 % included, which its range would hold)
+    uint32_t largest_w = 0, largest_h = 0;
+    upscale_input_largest(ow, oh, native_aa, largest_w, largest_h);
+    const unsigned largest = largest_w << 16 | largest_h;
+    const bool other_size =
+        s.size_settle.pick(largest, s.feature_size, s.feature != nullptr, texture_frame_no(), kPresetSettle) != s.feature_size;
+    // (a full-size frame while the largest size is smaller: the frame after DLAA, or the game's first ones before its size
+    // follows the row. A feature evaluated there takes full-size buffers and keeps them: the game's own upscale draws it, a
+    // feature only sees the frames at its size. At most kFullFramesHeld in a row, should the game stay at full size)
+    static constexpr unsigned kFullFramesHeld = 30;
+    if (!native_aa && largest_w && largest_w < ow && rw == ow && rh == oh && s.full_frames_held < kFullFramesHeld) {
+        s.full_frames_held++;
+        return *fail = "a full-size frame before the Render resolution's size", 0;
+    }
+    s.full_frames_held = 0;
     if (s.feature && s.feature_ow == ow && s.feature_oh == oh && rw <= s.feature_rw && rh <= s.feature_rh &&
         rw >= s.min_rw && rh >= s.min_rh && s.feature_preset == preset && s.feature_hdr == hdr &&
-        (!native_aa || s.feature_aa))
+        (!native_aa || s.feature_aa) && !other_size)
         return *in_w = s.feature_rw, *in_h = s.feature_rh, 1;
     // (why it is made: in the log with its time, so a stall in play can be matched with one)
     char why[160];
@@ -349,6 +383,9 @@ int prepare(VkCommandBuffer cmd, uint32_t rw, uint32_t rh, uint32_t ow, uint32_t
         snprintf(why, sizeof why, "preset %c, was %c (the DLSS model row)", upscaler_rows::preset_letter(preset),
                  upscaler_rows::preset_letter(s.feature_preset));
     else if (native_aa && !s.feature_aa) snprintf(why, sizeof why, "the native anti-aliasing mode was selected");
+    else if (other_size)
+        snprintf(why, sizeof why, "the largest render size is %ux%u now, was %ux%u (the Render resolution row)", largest_w,
+                 largest_h, s.feature_size >> 16, s.feature_size & 0xffffu);
     else
         snprintf(why, sizeof why, "the render size %ux%u left its range, %ux%u to %ux%u", rw, rh, s.min_rw, s.min_rh,
                  s.feature_rw, s.feature_rh);
@@ -358,22 +395,32 @@ int prepare(VkCommandBuffer cmd, uint32_t rw, uint32_t rh, uint32_t ow, uint32_t
     static const NVSDK_NGX_PerfQuality_Value scaled[] = {NVSDK_NGX_PerfQuality_Value_MaxQuality, NVSDK_NGX_PerfQuality_Value_DLAA,
                                                         NVSDK_NGX_PerfQuality_Value_Balanced, NVSDK_NGX_PerfQuality_Value_MaxPerf,
                                                         NVSDK_NGX_PerfQuality_Value_UltraPerformance};
-    const bool aa = rw == ow && rh == oh;
+    // (timelink, RX_VK_DLSS_PREWARM, on by default) DLSS, not DLAA (native_aa false), at a full-size frame: the scaled mode whose range holds
+    // the full size too (MaxQuality's, 1280x720 to 2560x1440 at a 2560x1440 output), DLAA's only where none does. The first
+    // frames after a load are full size at the Render resolution's Auto, and a DLAA-mode feature made for them was made again
+    // 17 frames later once the game's size dropped ("the render size 2382x1340 left its range": 119 ms, then 29.5 ms more)
+    const bool full = rw == ow && rh == oh;
+    const bool aa = dlss_checks::dlaa_feature(full, native_aa, temporal_prewarm_on());
     NVSDK_NGX_PerfQuality_Value mode = NVSDK_NGX_PerfQuality_Value_DLAA;
     unsigned max_w = ow, max_h = oh, min_w = ow, min_h = oh;   // (DLAA: the render size is the output's, one size)
+    unsigned create_w = ow, create_h = oh;
     if (!aa) {
         dlss_checks::ModeRange ranges[5];
         NVSDK_NGX_PerfQuality_Value which[5];
+        unsigned optimal[5][2]{};
         int n = 0;
         for (const NVSDK_NGX_PerfQuality_Value m : scaled) {
             unsigned w = 0, h = 0, xw = 0, xh = 0, nw = 0, nh = 0;
             float sharp = 0;
             if (NVSDK_NGX_FAILED(NGX_DLSS_GET_OPTIMAL_SETTINGS(s.caps, ow, oh, m, &w, &h, &xw, &xh, &nw, &nh, &sharp)) || !w) continue;
+            optimal[n][0] = w, optimal[n][1] = h;
             ranges[n] = {nw, nh, xw, xh}, which[n++] = m;
         }
         dlss_checks::ModeRange took;
         const int k = dlss_checks::mode_for(rw, rh, ow, oh, ranges, n, &took);
-        if (k < 0) {   // (the size in the log; the feature kept for the sizes it takes, not let go and made again)
+        if (k < 0 && full) {
+            // (no scaled mode holds the full size: DLAA's, as before RX_VK_DLSS_PREWARM)
+        } else if (k < 0) {   // (the size in the log; the feature kept for the sizes it takes, not let go and made again)
             // (vk_temporal.cpp's fail() logs a reason again only when its pointer changes: two buffers, the other one for a
             // new size, so each refused size is logged once, by fail() as any reason)
             static char refused[2][112];
@@ -386,16 +433,28 @@ int prepare(VkCommandBuffer cmd, uint32_t rw, uint32_t rh, uint32_t ow, uint32_t
             }
             return *fail = refused[at], 0;
         }
-        mode = which[k], max_w = took.max_w, max_h = took.max_h, min_w = took.min_w, min_h = took.min_h;
-        if (took.max_w != ranges[k].max_w || took.max_h != ranges[k].max_h || took.min_w != ranges[k].min_w ||
-            took.min_h != ranges[k].min_h)
+        if (k >= 0) mode = which[k], max_w = took.max_w, max_h = took.max_h, min_w = took.min_w, min_h = took.min_h;
+        // (made at the largest size it is given (above), within the mode's range; without one (the game's own dynamic size) at
+        // NGX's recommended size. The input images still cover the whole range)
+        if (k >= 0) create_w = optimal[k][0], create_h = optimal[k][1];
+        if (k >= 0 && largest_w)
+            create_w = std::clamp(std::max<unsigned>(largest_w, rw), took.min_w, took.max_w),
+            create_h = std::clamp(std::max<unsigned>(largest_h, rh), took.min_h, took.max_h);
+        if (k >= 0 && (took.max_w != ranges[k].max_w || took.max_h != ranges[k].max_h || took.min_w != ranges[k].min_w ||
+                       took.min_h != ranges[k].min_h))
             logf("vk: NVIDIA DLSS: the render size %ux%u is a little outside quality mode %d's range (%ux%u to %ux%u): taken by "
                  "it (a rounded size)", rw, rh, (int)mode, ranges[k].min_w, ranges[k].min_h, ranges[k].max_w, ranges[k].max_h);
     }
     // (the quality mode with them: the Render resolution row asks for another feature of the same output)
     const uint64_t key = (uint64_t)ow << 44 ^ (uint64_t)oh << 24 ^ (uint64_t)((int)mode & 7) << 8 ^ (uint64_t)preset << 1 ^
                          (hdr ? 1 : 0) ^ 1ull << 63;
-    if (s.refused == key) return *fail = "its feature was not made", 0;
+    // (a refusal for this key: kept, unless it was out of video memory and its retry is due)
+    const dlss_checks::retry::Verdict refused = dlss_checks::retry::verdict(s.refusal, key, texture_frame_no());
+    if (refused == dlss_checks::retry::Verdict::Wait || refused == dlss_checks::retry::Verdict::Ended)
+        return *fail = "its feature was not made", 0;
+    if (refused == dlss_checks::retry::Verdict::Try)
+        logf("vk: NVIDIA DLSS: its feature is tried again (%u of %u) after it was refused for want of video memory",
+             s.refusal.tries + 1, dlss_checks::retry::kMaxTries);
     if (s.feature) {   // (the old one, once a new one is to be made)
         NVSDK_NGX_Handle* old = s.feature;
         temporal_later([old] { NVSDK_NGX_VULKAN_ReleaseFeature(old); });
@@ -410,7 +469,7 @@ int prepare(VkCommandBuffer cmd, uint32_t rw, uint32_t rh, uint32_t ow, uint32_t
                           NVSDK_NGX_Parameter_DLSS_Hint_Render_Preset_UltraQuality})
         NVSDK_NGX_Parameter_SetUI(s.params, k, preset);
     NVSDK_NGX_DLSS_Create_Params cp{};
-    cp.Feature.InWidth = max_w, cp.Feature.InHeight = max_h, cp.Feature.InTargetWidth = ow, cp.Feature.InTargetHeight = oh;
+    cp.Feature.InWidth = create_w, cp.Feature.InHeight = create_h, cp.Feature.InTargetWidth = ow, cp.Feature.InTargetHeight = oh;
     cp.Feature.InPerfQualityValue = mode;
     // (LDR colour, already tonemapped: no exposure; motion at the render size, not jittered; depth not reversed. With the
     // game's native HDR the colour goes past 1: an HDR feature, given linear light, with DLSS's own exposure)
@@ -424,17 +483,24 @@ int prepare(VkCommandBuffer cmd, uint32_t rw, uint32_t rh, uint32_t ow, uint32_t
     if (NVSDK_NGX_FAILED(r) || !s.feature) {
         logf("vk: NVIDIA DLSS: its feature was not made (%#x) for %ux%u -> %ux%u", (unsigned)r, max_w, max_h, ow, oh);
         s.feature = nullptr;
-        // (a transient one too, out of video memory while menu switches had old features still waiting to be let go: the
-        // game's upscale until a DLSS setting changes, not for the rest of the run)
-        s.refused = key;
+        // (out of video memory while menu switches had old features still waiting to be let go is often temporary: tried
+        // again after a bounded interval. Any other failure, or the last of them, keeps the game's upscale until a DLSS
+        // setting changes)
+        const bool out_of_memory = r == NVSDK_NGX_Result_FAIL_OutOfGPUMemory;
+        if (dlss_checks::retry::failed(s.refusal, key, out_of_memory, texture_frame_no()) && out_of_memory)
+            logf("vk: NVIDIA DLSS: its feature was not made %u times for want of video memory: DLSS stays off until a DLSS "
+                 "setting changes", s.refusal.tries);
         return *fail = "its feature was not made", 0;
     }
     s.feature_rw = max_w, s.feature_rh = max_h, s.feature_ow = ow, s.feature_oh = oh, s.min_rw = min_w, s.min_rh = min_h;
     s.feature_preset = preset;
+    s.feature_size = largest;
     s.feature_hdr = hdr;
-    s.refused = 0;
+    dlss_checks::retry::made(s.refusal);
     s.feature_aa = mode == NVSDK_NGX_PerfQuality_Value_DLAA;
     s.features_made++;
+    logf("vk: NVIDIA DLSS: feature create size %ux%u (%s), input resources %ux%u", create_w, create_h,
+         largest_w ? "the largest render size it is given" : "recommended", max_w, max_h);
     logf("vk: NVIDIA DLSS: feature %llu made (%s; frame %llu, %.1f ms of CPU): %ux%u (%ux%u to %ux%u) -> %ux%u, mode %d, "
          "preset %c%s%s", (unsigned long long)s.features_made, why, (unsigned long long)texture_frame_no(), made_ms, rw, rh,
          min_w, min_h, max_w, max_h, ow, oh, (int)mode, upscaler_rows::preset_letter(preset),
@@ -483,12 +549,22 @@ bool evaluate(VkCommandBuffer cmd, const TemporalFrame& f) {
         return false;
     }
     s.eval_result = NVSDK_NGX_Result_Success;
+    {
+        VkMemoryBarrier2 b{VK_STRUCTURE_TYPE_MEMORY_BARRIER_2};
+        b.srcStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_2_TRANSFER_BIT;
+        b.srcAccessMask = VK_ACCESS_2_SHADER_WRITE_BIT | VK_ACCESS_2_TRANSFER_WRITE_BIT;
+        b.dstStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
+        b.dstAccessMask = VK_ACCESS_2_SHADER_READ_BIT;
+        VkDependencyInfo di{VK_STRUCTURE_TYPE_DEPENDENCY_INFO};
+        di.memoryBarrierCount = 1, di.pMemoryBarriers = &b;
+        vkCmdPipelineBarrier2(cmd, &di);
+    }
     return true;
 }
 
 void release() {
     State& s = st();
-    s.refused = 0;   // (another engine chosen, or the chain idle: DLSS asked again makes its feature again)
+    s.refusal = {};   // (another engine chosen, or the chain idle: DLSS asked again makes its feature again)
     if (!s.feature) return;
     NVSDK_NGX_Handle* old = s.feature;
     temporal_later([old] { NVSDK_NGX_VULKAN_ReleaseFeature(old); });
@@ -542,7 +618,15 @@ void dlss_device_extensions(std::vector<const char*>& want, const std::vector<Vk
     if (!both) g_why = DLSS_NEEDS_RTX;
 }
 
-void dlss_retry() { st().refused = 0; }
+void dlss_retry() { st().refusal = {}; }
+
+int dlss_ngx_ready() {
+    if (dlss_why() != DLSS_OK) return 0;
+    State& s = st();
+    std::unique_lock lk(s.mu, std::try_to_lock);
+    if (!lk.owns_lock() || !s.ngx_tried) return -1;
+    return s.ngx_ok ? 1 : 0;
+}
 
 void dlss_probe() {
     if (dlss_why() != DLSS_OK || g_why.load(std::memory_order_relaxed) >= 0 || !dev.device) return;
@@ -555,7 +639,7 @@ void dlss_probe() {
 // picture and the temporal chain's depth, motion (with the actor motion in it, vk_temporal.cpp) and camera, which are copied
 // at the chain's evaluation (dlss_fg_inputs) and handed to NGX at the present (dlss_fg_frames). The Insert menu's Frame
 // generation row's 2x and up say how many frames are made (its Auto stays the renderer's own), its Frame generation by row
-// whether DLSS-G makes them (Auto, the default) or the renderer's own; RX_VK_DLSS_FG=0 / 1 over it for a run. Frame
+// whether DLSS-G makes them (DLSS FG, the default where it runs) or the renderer's own; RX_VK_DLSS_FG=0 / 1 over it for a run. Frame
 // generation's device extensions are asked of NGX before the device exists whenever DLSS may run, so the row needs no
 // restart. Its runtime, nvngx_dlssg.dll (libnvidia-ngx-dlssg.so), is looked for where DLSS's is (runtime_dirs). Where it
 // does not make a set, the renderer's own methods do, and the log says every 600 presents how many sets DLSS-G made and why
@@ -578,19 +662,28 @@ struct FgHint {
     bool pending = false;
 };
 
+// (RX_VK_DLSS_FG_UIR=1: after this many features made again in a run as the HUD alone came and went, UI
+// recomposition stays off, so a HUD alone that comes and goes does not make a feature set after set)
+constexpr int kFgUirChangesOff = 6;
+
 struct Fg {
     std::mutex mu;
     bool tried = false, ok = false;   // (NGX's answer: once)
     unsigned most = 1;                // (the most frames it makes between two of the game's: MultiFrameCountMax)
     NVSDK_NGX_Parameter* params = nullptr;
     NVSDK_NGX_Handle* feature = nullptr;
+    VkFormat color_format = VK_FORMAT_UNDEFINED;
     uint32_t fw = 0, fh = 0;          // (the picture its feature was made for)
     int create_failures = 0;
     int refusals = 0;                 // (sets NGX refused in a row: kFgRefusalsOff of them give frame generation up)
+    bool uir = false;                 // (its feature was made with UI recomposition)
+    int uir_changes = 0;              // (features made again as the HUD alone came and went: kFgUirChangesOff)
     bool closed = false;
     // (read without mu, each present: a feature held (dlss_fg_idle), and NGX's answer a no or its feature given up after
     // three failed creations or kFgRefusalsOff refused sets in a row (dlss_fg_runs))
     std::atomic<bool> held{false}, start_failed{false};
+    // (read without mu, by the menu's thread: NGX has answered, yes or no (fg_start). start_failed is set while it is asked)
+    std::atomic<bool> answered{false};
     // (read without mu, each present: `most` once NGX has answered (fg_start), 0 before. A multiplier that asks for more is
     // the renderer's own to make (dlss_fg_frames), so the swapchain is not made for DLSS-G: dlss_fg_runs)
     std::atomic<unsigned> most_known{0};
@@ -608,7 +701,7 @@ struct Fg {
     uint64_t last_sequence = 0;       // (the present sequence NGX last made a set at: one between them is a new history)
     // (every 600 presents: what made each set)
     uint64_t presents = 0, made = 0, no_inputs = 0, refused = 0, too_many = 0, not_blended = 0, resets = 0, still = 0,
-             no_interp = 0;
+             no_interp = 0, hudless = 0, ui = 0;   // (hudless, ui: sets made with the HUD-less picture, with the HUD alone)
     uint64_t sets_made = 0;   // (all the run's)
     FgHint hint[4];           // (NGX's "do not show this one" byte, a ring)
 };
@@ -668,6 +761,10 @@ void fg_mul(const float* a, const float* b, float* out) {   // (row major: out =
 bool fg_start(Fg& g) {
     if (g.tried) return g.ok;
     g.tried = true;
+    struct Answered {   // (at every return below: dlss_fg_unavailable reads start_failed from here on)
+        Fg& g;
+        ~Answered() { g.answered.store(true, std::memory_order_release); }
+    } answered{g};
     g.start_failed = true;   // (until NGX says yes, below)
     // (not on a device DLSS does not run on: an AMD or Intel GPU, without NVIDIA's extensions (dlss_device_extensions), does
     // not start NGX at its first present)
@@ -824,14 +921,59 @@ int dlss_fg_skip(unsigned* most) {
 
 bool dlss_fg_wanted() { return fg_asked(); }
 
+int dlss_fg_unavailable() {
+    if (dlss_why() != DLSS_OK) return FG_SKIP_DEVICE;   // (RX_VK_DLSS=0 too: dlss_why's DLSS_ENV_OFF)
+    if (!fg_possible()) return FG_SKIP_OFF;
+    const Fg& g = fgs();
+    if (!g.answered.load(std::memory_order_acquire) || !g.start_failed.load(std::memory_order_relaxed)) return FG_SKIP_NONE;
+    // (most_known is set only by NGX's yes: a no after it is its feature given up, refused sets or failed creations)
+    return g.most_known.load(std::memory_order_relaxed) ? FG_SKIP_REFUSED : FG_SKIP_START;
+}
+
+bool dlss_fg_forced() {
+    static const bool forced = env_switch("RX_VK_DLSS_FG") > 0;   // (as fg_asked)
+    return forced && fg_possible();
+}
+
+bool dlss_fg_holds() {
+    // (fg_skip is this set's reason: dlss_fg_frames sets it at each set it does not make, but one with nothing to blend from,
+    // which framegen_record makes no frames for anyway. FG_SKIP_INPUTS comes after NGX's yes and the runtime's most. Only
+    // where the game draws no 3D scene (temporal_scene_now): an Upscaler that gives no inputs in play (failed, refused, not
+    // this frame) leaves those sets to the built-in one, as before)
+    return fg_asked() && temporal_wanted() && !temporal_scene_now() &&
+           fg_skip.load(std::memory_order_relaxed) == FG_SKIP_INPUTS;
+}
+
+void dlss_fg_probe() {
+    // (DLSS's own answer first: dlss_probe, on the same thread. Where DLSS does not run, the row knows without NGX)
+    if (!fg_possible() || dlss_why() != DLSS_OK || !dev.device) return;
+    Fg& g = fgs();
+    if (g.answered.load(std::memory_order_acquire)) return;
+    std::lock_guard lk(g.mu);   // (as dlss_fg_frames: then ngx_init's own lock)
+    if (!g.closed) fg_start(g);
+}
+
 bool dlss_fg_runs(int frames) {
     if (!fg_asked() || dlss_why() != DLSS_OK) return false;
     const Fg& g = fgs();
     if (g.start_failed.load(std::memory_order_relaxed)) return false;
     // (more frames a set than its runtime makes: the renderer's own makes them all (dlss_fg_frames' too_many). Known once
-    // NGX has answered, at the first present with a fixed multiplier; until then it is taken to make them)
+    // NGX has answered, at the start-up screen or the first present with a fixed multiplier; until then it is taken to make
+    // them. The multiplier as it runs stops at that most + 1 from then on (vk_framegen.h framegen_now))
     const unsigned most = g.most_known.load(std::memory_order_relaxed);
     return !most || frames <= (int)most;
+}
+
+// (DLSS-G makes its frames from a temporal Upscaler's depth and motion (dlss_fg_inputs): without one on the Upscaler row
+// (temporal_wanted) the renderer's own or FSR 3.1 makes every set, at the row's multiplier, as when NGX said no or its
+// feature was given up)
+int dlss_fg_most() {
+    if (!fg_asked() || dlss_why() != DLSS_OK || !temporal_wanted()) return 0;
+    const Fg& g = fgs();
+    // (most_known is 0 until NGX's answer, at the start-up screen (dlss_fg_probe) or the first present with a fixed
+    // multiplier)
+    if (g.start_failed.load(std::memory_order_relaxed)) return 0;
+    return (int)g.most_known.load(std::memory_order_relaxed);
 }
 
 void dlss_fg_device_extensions(std::vector<const char*>& want, const std::vector<VkExtensionProperties>& all) {
@@ -944,8 +1086,10 @@ void dlss_fg_inputs(VkCommandBuffer cmd, const TemporalFrame& f, const float pro
     }
 }
 
-int dlss_fg_frames(VkCommandBuffer cmd, VkImage color, VkImageView color_view, uint32_t w, uint32_t h, int count,
-                   const VkImage* out, const VkImageView* out_views, bool blend, uint64_t sequence) {
+int dlss_fg_frames(VkCommandBuffer cmd, VkImage color, VkImageView color_view, VkFormat color_format,
+                   uint32_t w, uint32_t h, int count,
+                   const VkImage* out, const VkImageView* out_views, bool blend, uint64_t sequence,
+                   const DlssFgHud* hud) {
     if (!fg_possible()) return skip(FG_SKIP_OFF);
     Fg& g = fgs();
     std::lock_guard lk(g.mu);
@@ -957,12 +1101,14 @@ int dlss_fg_frames(VkCommandBuffer cmd, VkImage color, VkImageView color_view, u
     if (++g.presents % 600 == 0) {
         logf("vk: DLSS Frame Gen (NGX): of the last 600 presents %llu made by DLSS-G (%llu told to reset, %llu with the camera "
              "still, %llu NGX said not to show); the renderer's own made the rest: %llu without new inputs (no DLSS/DLAA this "
-             "frame), %llu after a gap, %llu asked more than %u frames, %llu refused",
+             "frame), %llu after a gap, %llu asked more than %u frames, %llu refused; %llu of DLSS-G's with the HUD-less "
+             "picture (%llu with the HUD alone too)",
              (unsigned long long)g.made, (unsigned long long)g.resets, (unsigned long long)g.still,
              (unsigned long long)g.no_interp,
              (unsigned long long)g.no_inputs, (unsigned long long)g.not_blended, (unsigned long long)g.too_many, g.most,
-             (unsigned long long)g.refused);
+             (unsigned long long)g.refused, (unsigned long long)g.hudless, (unsigned long long)g.ui);
         g.made = g.no_inputs = g.not_blended = g.too_many = g.refused = g.resets = g.still = g.no_interp = 0;
+        g.hudless = g.ui = 0;
     }
     if (!fg_start(g) || count < 1) return skip(dlss_why() != DLSS_OK ? FG_SKIP_DEVICE : FG_SKIP_START);
     if (g.refusals >= kFgRefusalsOff) {   // (given up: dlss_fg_runs says no from here)
@@ -972,23 +1118,37 @@ int dlss_fg_frames(VkCommandBuffer cmd, VkImage color, VkImageView color_view, u
     }
     if (!blend) return g.not_blended++, 0;
     if ((unsigned)count > g.most) {
+        // (no temporal Upscaler: nothing to make them from, which is the reason here (the multiplier is the row's then,
+        // dlss_fg_most), not the runtime's most)
+        if (!temporal_wanted()) return g.no_inputs++, skip(FG_SKIP_INPUTS);
         static bool told = false;   // (once a run: the 600-present lines count them)
         if (!told) {
             told = true;
+            // (only before NGX's answer is known to the multiplier (framegen_now), which stops at its runtime's most + 1)
             logf("vk: DLSS Frame Gen (NGX): %d made frames asked, but its runtime makes %u at most (an older %s?): the "
-                 "renderer's own makes them, and V-Sync Auto keeps its mode without DLSS-G", count, g.most, kFgRuntime);
+                 "renderer's own makes this set; Frame generation runs at %ux from the next", count, g.most, kFgRuntime,
+                 g.most + 1);
         }
         fg_skip_most.store(g.most, std::memory_order_relaxed);
         return g.too_many++, skip(FG_SKIP_TOO_MANY);
     }
     if (g.inputs == g.used || !g.rw) return g.no_inputs++, skip(FG_SKIP_INPUTS);
     g.used = g.inputs;
-    if (g.feature && (g.fw != w || g.fh != h)) fg_release(g);
+    // (RX_VK_DLSS_FG_UIR=1) A feature made with UI recomposition wants the HUD alone (pUI) with each HUD-less
+    // picture (NGX). So UI recomposition only for a set given the HUD alone; a set without it (its pass or image not made,
+    // no copy this present, Native HDR) is made by a feature without it, made again so
+    bool uir = dlss_fg_uir() && g.uir_changes < kFgUirChangesOff && hud && hud->hudless && hud->ui;
+    if (g.feature && g.uir != uir && ++g.uir_changes >= kFgUirChangesOff) {
+        logf("vk: DLSS Frame Gen (NGX): UI recomposition off for this run (the HUD alone came and went %d times)",
+             kFgUirChangesOff);
+        uir = false;
+    }
+    if (g.feature && (g.fw != w || g.fh != h || g.color_format != color_format || g.uir != uir)) fg_release(g);
     if (!g.feature) {
         if (g.create_failures >= 3) return g.refused++, skip(FG_SKIP_REFUSED);
         NVSDK_NGX_DLSSG_Create_Params cp{};
         cp.Width = w, cp.Height = h;
-        cp.NativeBackbufferFormat = VK_FORMAT_R8G8B8A8_UNORM;   // (the window's picture, vk_framegen.cpp's frames)
+        cp.NativeBackbufferFormat = color_format;   // (the window's picture, vk_framegen.cpp's frames)
         cp.RenderWidth = g.rw, cp.RenderHeight = g.rh;
         // (frame generation's own size keys, which NGX takes over the generic ones the helper sets: it warned about those)
         NVSDK_NGX_Parameter_SetUI(g.params, NVSDK_NGX_DLSSG_Parameter_Width, w);
@@ -996,6 +1156,9 @@ int dlss_fg_frames(VkCommandBuffer cmd, VkImage color, VkImageView color_view, u
         NVSDK_NGX_Parameter_SetUI(g.params, NVSDK_NGX_DLSSG_Parameter_InternalWidth, g.rw);
         NVSDK_NGX_Parameter_SetUI(g.params, NVSDK_NGX_DLSSG_Parameter_InternalHeight, g.rh);
         NVSDK_NGX_Parameter_SetUI(g.params, NVSDK_NGX_DLSSG_Parameter_DynamicResolution, 0u);
+        // (RX_VK_DLSS_FG_UIR=1: its frames made from the HUD-less picture alone and the HUD laid back over them, from
+        // the HUD alone given with it each set (pUI). Asked at the creation only, as NGX has it: uir above)
+        NVSDK_NGX_Parameter_SetUI(g.params, NVSDK_NGX_DLSSG_Parameter_UserInterfaceRecompositionEnabled, uir ? 1u : 0u);
         ::mkwvk::rec::boundary(::mkwvk::rec::B_DIRECT);   // (NGX records into cmd itself)
         const NVSDK_NGX_Result r = NGX_VK_CREATE_DLSSG(cmd, 1, 1, &g.feature, g.params, &cp);
         note_work();
@@ -1008,14 +1171,20 @@ int dlss_fg_frames(VkCommandBuffer cmd, VkImage color, VkImageView color_view, u
             if (g.create_failures >= 3) g.start_failed = true;
             return g.refused++, skip(FG_SKIP_REFUSED);
         }
-        g.fw = w, g.fh = h;
+        g.fw = w, g.fh = h, g.color_format = color_format, g.uir = uir;
         g.held = true;
         g.last_sequence = 0;
-        logf("vk: DLSS Frame Gen (NGX): feature made for %ux%u from %ux%u inputs, %d made frame(s) a set", w, h, g.rw, g.rh,
-             count);
+        logf("vk: DLSS Frame Gen (NGX): feature made for %ux%u from %ux%u inputs, %d made frame(s) a set, color format %u; "
+             "the HUD-less picture %s, UI recomposition %s",
+             w, h, g.rw, g.rh, count, (unsigned)color_format,
+             dlss_fg_hudless_wanted() ? "given" : "off (RX_VK_DLSS_FG_HUDLESS=0)",
+             uir                                      ? "on (RX_VK_DLSS_FG_UIR=1)"
+             : !dlss_fg_uir()                         ? "off"
+             : g.uir_changes >= kFgUirChangesOff      ? "off for this run (the HUD alone came and went)"
+                                                      : "off (no HUD alone with this set)");
     }
     const VkImageSubresourceRange one{VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
-    NVSDK_NGX_Resource_VK back = NVSDK_NGX_Create_ImageView_Resource_VK(color_view, color, one, VK_FORMAT_R8G8B8A8_UNORM, w, h, false);
+    NVSDK_NGX_Resource_VK back = NVSDK_NGX_Create_ImageView_Resource_VK(color_view, color, one, color_format, w, h, false);
     NVSDK_NGX_Resource_VK depth = NVSDK_NGX_Create_ImageView_Resource_VK(g.depth.view, g.depth.image, one, g.depth.format, g.rw,
                                                                          g.rh, false);
     NVSDK_NGX_Resource_VK mvecs = NVSDK_NGX_Create_ImageView_Resource_VK(g.motion.view, g.motion.image, one, g.motion.format,
@@ -1038,7 +1207,7 @@ int dlss_fg_frames(VkCommandBuffer cmd, VkImage color, VkImageView color_view, u
     std::memcpy(o.cameraPos, g.pos, sizeof g.pos), std::memcpy(o.cameraUp, g.up, sizeof g.up);
     std::memcpy(o.cameraRight, g.right, sizeof g.right), std::memcpy(o.cameraFwd, g.fwd, sizeof g.fwd);
     o.cameraNear = g.near_z, o.cameraFar = g.far_z, o.cameraFOV = g.fov, o.cameraAspectRatio = g.aspect;
-    o.colorBuffersHDR = false;
+    o.colorBuffersHDR = color_format == VK_FORMAT_A2B10G10R10_UNORM_PACK32;
     o.depthInverted = g.depth_reversed;   // (the chain's depth: [0, 1], reversed for FSR 3.1 on the chain: depth_reversed)
     o.cameraMotionIncluded = true;      // (its motion is the whole of it: camera and actors)
     // (a new history after a present NGX did not make, a cut the chain saw, or a new feature)
@@ -1060,6 +1229,19 @@ int dlss_fg_frames(VkCommandBuffer cmd, VkImage color, VkImageView color_view, u
     o.multiFrameCount = (unsigned)count;
     NVSDK_NGX_VK_DLSSG_Eval_Params ep{};
     ep.pBackbuffer = &back, ep.pDepth = &depth, ep.pMVecs = &mvecs;
+    // The game draws its HUD into the same picture as the scene: given that picture alone, DLSS-G can move the
+    // hearts, the minimap and its arrow and the button prompts with the scene in the frames it makes. The picture from
+    // before the HUD, the back buffer itself wherever no HUD is (NGX's HUDLess), lets it tell the HUD from the scene;
+    // with UI recomposition asked at creation (dlss_fg_uir), the HUD alone too, which it lays back over each made frame
+    NVSDK_NGX_Resource_VK hudless{}, ui{};
+    if (hud && hud->hudless) {
+        hudless = NVSDK_NGX_Create_ImageView_Resource_VK(hud->hudless_view, hud->hudless, one, color_format, w, h, false);
+        ep.pHudless = &hudless;
+        if (g.uir && hud->ui) {
+            ui = NVSDK_NGX_Create_ImageView_Resource_VK(hud->ui_view, hud->ui, one, VK_FORMAT_R8G8B8A8_UNORM, w, h, false);
+            ep.pUI = &ui;
+        }
+    }
     NVSDK_NGX_Parameter_SetULL(g.params, NVSDK_NGX_DLSSG_Parameter_BackbufferFrameID, sequence);
     // (NGX's hint that this set should not be shown: a byte it writes, read back a few sets later for the count)
     NVSDK_NGX_Resource_VK no_interp{};
@@ -1083,7 +1265,7 @@ int dlss_fg_frames(VkCommandBuffer cmd, VkImage color, VkImageView color_view, u
     fg_barrier(cmd);
     for (int k = 1; k <= count; k++) {
         NVSDK_NGX_Resource_VK made = NVSDK_NGX_Create_ImageView_Resource_VK(out_views[k - 1], out[k - 1], one,
-                                                                            VK_FORMAT_R8G8B8A8_UNORM, w, h, true);
+                                                                            color_format, w, h, true);
         ep.pOutputInterpFrame = &made;
         o.multiFrameIndex = (unsigned)k;
         ::mkwvk::rec::boundary(::mkwvk::rec::B_DIRECT);   // (NGX records into cmd itself)
@@ -1109,6 +1291,8 @@ int dlss_fg_frames(VkCommandBuffer cmd, VkImage color, VkImageView color_view, u
     g.last_sequence = sequence;
     g.made++;
     g.sets_made++;
+    if (ep.pHudless) g.hudless++;   // (counted with the sets DLSS-G made, as the 600-present line says)
+    if (ep.pUI) g.ui++;
     skip(FG_SKIP_NONE);
     return count;
 }
@@ -1121,7 +1305,9 @@ void dlss_fg_idle() {
 }
 
 void dlss_fg_close() {
-    if (!fg_asked()) return;
+    // (not only where it is asked for now: dlss_fg_probe asks NGX at the start-up screen at Built-in FG too, and closed stops
+    // a probe still running at the exit)
+    if (!fg_possible()) return;
     Fg& g = fgs();
     std::lock_guard lk(g.mu);
     if (g.closed) return;
@@ -1148,6 +1334,7 @@ bool dlss_built() { return false; }
 const TemporalEngine* dlss_engine() { return nullptr; }
 void dlss_probe() {}
 void dlss_retry() {}
+int dlss_ngx_ready() { return 0; }
 void dlss_instance_extensions(std::vector<const char*>&, const std::vector<VkExtensionProperties>&) {}
 void dlss_device_extensions(std::vector<const char*>&, const std::vector<VkExtensionProperties>&) {}
 bool dlss_fg_wanted() { return false; }
@@ -1155,11 +1342,16 @@ int dlss_fg_skip(unsigned* most) {
     if (most) *most = 0;
     return FG_SKIP_NOT_BUILT;
 }
+int dlss_fg_unavailable() { return FG_SKIP_NOT_BUILT; }
+void dlss_fg_probe() {}
+bool dlss_fg_forced() { return false; }
+bool dlss_fg_holds() { return false; }
 bool dlss_fg_runs(int) { return false; }
+int dlss_fg_most() { return 0; }
 void dlss_fg_device_extensions(std::vector<const char*>&, const std::vector<VkExtensionProperties>&) {}
 void dlss_fg_inputs(VkCommandBuffer, const TemporalFrame&, const float*, const float*, const float*, bool) {}
-int dlss_fg_frames(VkCommandBuffer, VkImage, VkImageView, uint32_t, uint32_t, int, const VkImage*, const VkImageView*, bool,
-                   uint64_t) {
+int dlss_fg_frames(VkCommandBuffer, VkImage, VkImageView, VkFormat, uint32_t, uint32_t, int, const VkImage*,
+                   const VkImageView*, bool, uint64_t, const DlssFgHud*) {
     return 0;
 }
 void dlss_fg_idle() {}

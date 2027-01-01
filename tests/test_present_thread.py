@@ -63,7 +63,7 @@ def main():
     need("presenter.cv.wait(lk, idle);" in idle, "presenter_wait_idle does not wait for the presenter")
     need(give.index("presenter_wait_idle(lk);") < give.index("presenter.busy = true"),
          "a present is handed over before the one before is made")
-    need("presenter_wait_idle(lk, 5000)" in block(replay, "void present_thread_drain() {"), "present_thread_drain does not wait, or without a limit")
+    need("presenter_wait_idle(lk, 5000)" in block(replay, "bool present_thread_drain() {"), "present_thread_drain does not wait, or without a limit")
 
     loop = block(replay, "void presenter_loop() {")
     need(loop.index("presenter_wait_copy(done)") < loop.index("vkQueuePresentKHR"),
