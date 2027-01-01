@@ -4762,6 +4762,50 @@ bool present_thread_on();
 void present_hand_off(uint32_t index, VkFence done);
 void present_finish(VkResult res, bool on_presenter);
 std::atomic<bool> presenter_surface_lost{false};   // (the presenter thread's present: VK_ERROR_SURFACE_LOST_KHR, for present_image)
+/// A frame slot's acquire semaphore made again, where the slots have one: a slot whose images are acquired with a fence has no
+/// `acquired`, and nothing to do (a template, so that both kinds compile). False: not made
+template <class F>
+bool renew_acquire_semaphore(F& f) {
+    if constexpr (requires { f.acquired; }) {
+        VkSemaphore made = VK_NULL_HANDLE;
+        VkSemaphoreCreateInfo ci{VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
+        if (vkCreateSemaphore(dev.device, &ci, nullptr, &made) != VK_SUCCESS) return false;
+        vkDestroySemaphore(dev.device, f.acquired, nullptr);
+        f.acquired = made;
+    }
+    return true;
+}
+/// When present_image's copy submit fails (not VK_ERROR_DEVICE_LOST), skip presenting the unsignalled swapchain image,
+/// retire/recreate the swapchain so the acquired image is not stranded, and replace f.done (signalled) and the acquire semaphore
+/// so the next cycle cannot deadlock on vkWaitForFences or reuse an unwaited acquire semaphore.
+void present_submit_failed(Frame& f, int log_slot, VkResult res, std::unique_lock<std::mutex>& qk) {
+    static int logged = 0;
+    if (logged++ < 8) logf("vk: present submit failed (VkResult %d): frame dropped, swapchain recreated", (int)res);
+    log_slots[log_slot].used = false;
+    qk.unlock();
+    present_thread_drain();
+    qk.lock();
+    const uint32_t w = dev.swap_extent.width, h = dev.swap_extent.height;
+    // (the old swapchain goes first and is never passed as oldSwapchain: its acquired image is never given back, and AMD's
+    // Windows driver, given such a chain, did not return from vkCreateSwapchainKHR for 20 s with the queue's lock held)
+    retire_swapchain();
+    if (!create_swapchain(w, h)) {
+        uint64_t empty = 0;
+        dev.swap_resize.compare_exchange_strong(empty, ((uint64_t)w << 32) | h,
+                                                std::memory_order_release, std::memory_order_relaxed);
+    }
+    device_wait_idle_locked();
+    VkFence new_done = VK_NULL_HANDLE;
+    VkFenceCreateInfo fi{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
+    fi.flags = VK_FENCE_CREATE_SIGNALED_BIT;
+    if (vkCreateFence(dev.device, &fi, nullptr, &new_done) == VK_SUCCESS) {
+        vkDestroyFence(dev.device, f.done, nullptr);
+        f.done = new_done;
+    } else {
+        replay_fatal("present submit failed and recreating frame fence failed");
+    }
+    if (!renew_acquire_semaphore(f)) replay_fatal("present submit failed and recreating acquire semaphore failed");
+}
 }  // namespace
 // doc: docs/design.md#13-frame-generations-presents-as-rules (rule 4: a frame slot per frame of both sets)
 /// (timelink) The frame slots present_image uses while frame generation runs, for the sets a swapchain is made for
@@ -5116,6 +5160,10 @@ void present_image(VkImage src, uint32_t sw, uint32_t sh, const int crop[4], VkI
     si.pNext = reflex_submit_id(nullptr, reflex_present_frame);
     res = submit_or_retry(si, f.done);
     if (res == VK_ERROR_DEVICE_LOST) device_lost();
+    if (res != VK_SUCCESS) {
+        present_submit_failed(f, log_slot, res, qk);
+        return;
+    }
     if (present_defer_into) {   // (present ahead: the copy is queued; present_commit shows it at its time)
         present_defer_into->used = true;
         present_defer_into->index = index;

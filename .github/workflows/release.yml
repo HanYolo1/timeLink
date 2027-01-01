@@ -22,9 +22,10 @@
 #
 # Secret (RELEASING.md, One-time setup): RELEASE_SIGNING_KEY (the release key's private PEM). Releases are made with the job's
 # own token (github.token, passed to scripts/release.py as RELEASE_TOKEN; no secret to create, no bot account): the
-# `permissions:` block below gives it `contents: write` on this repository and nothing else, so it may make, upload to,
-# publish and delete releases and delete tags here, and nowhere else. GitHub takes a release asset up to 2 GB directly, so
-# there is no separate upload address to configure (Forgejo needed one behind Cloudflare's 100 MB limit).
+# publish job's `permissions:` gives it `contents: write` on this repository and nothing else, so that job may make, upload
+# to, publish and delete releases and delete tags here, and nowhere else. Every other job only reads. GitHub takes a
+# release asset up to 2 GB directly, so there is no separate upload address to configure (Forgejo needed one behind
+# Cloudflare's 100 MB limit).
 name: Release
 on:
   # (a tag is a release: the versioned build players download. A push to main used to make a nightly as well, and
@@ -40,10 +41,10 @@ on:
         type: boolean
         default: true
 
-# (GitHub's GITHUB_TOKEN is read-only unless a workflow asks: `contents: write` is what makes, uploads to and publishes a
-# release. Forgejo ignored this key, so it was absent; on GitHub its absence would fail the publish job.)
+# (read-only: the version and build jobs run compilers and downloaded tools, and need no more. The publish job alone asks
+# for `contents: write`, below)
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: release-${{ github.ref }}
@@ -152,6 +153,9 @@ jobs:
     if: needs.version.outputs.tag != ''
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    # (what makes, uploads to, publishes and prunes the releases)
+    permissions:
+      contents: write
     env:
       TAG: ${{ needs.version.outputs.tag }}
       REF: ${{ needs.version.outputs.ref }}
@@ -166,36 +170,36 @@ jobs:
       # (fetched once more when it failed, like the build jobs' upload: a download can fail once on a dropped connection)
       - id: download_1
         continue-on-error: true
-        uses: actions/download-artifact@v4   # v4 (4.1.4 with the GHES check off)
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: timeLink-linux-x86_64
           path: files
       - if: steps.download_1.outcome == 'failure'
-        uses: actions/download-artifact@v4   # v4 (4.1.4 with the GHES check off)
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: timeLink-linux-x86_64
           path: files
       # (fetched once more when it failed, like the build jobs' upload: a download can fail once on a dropped connection)
       - id: download_2
         continue-on-error: true
-        uses: actions/download-artifact@v4   # v4 (4.1.4 with the GHES check off)
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: timeLinkBuilder-windows
           path: files
       - if: steps.download_2.outcome == 'failure'
-        uses: actions/download-artifact@v4   # v4 (4.1.4 with the GHES check off)
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: timeLinkBuilder-windows
           path: files
       # (fetched once more when it failed, like the build jobs' upload: a download can fail once on a dropped connection)
       - id: download_3
         continue-on-error: true
-        uses: actions/download-artifact@v4   # v4 (4.1.4 with the GHES check off)
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: timeLinkLauncher
           path: files
       - if: steps.download_3.outcome == 'failure'
-        uses: actions/download-artifact@v4   # v4 (4.1.4 with the GHES check off)
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: timeLinkLauncher
           path: files

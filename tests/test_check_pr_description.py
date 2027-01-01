@@ -365,6 +365,8 @@ class Flags(unittest.TestCase):
 
     def test_warnings(self):
         self.assertEqual(check.diff_changes(DIFF)[0], ["RX_VK_NEW_THING"], "one only moved, or in the docs, is not new")
+        for name in ("HOS_NEW_THING", "TIMELINK_NEW_THING"):
+            self.assertEqual(check.diff_changes(DIFF.replace("RX_VK_NEW_THING", name))[0], [name])
         self.assertEqual(check.review(GOOD, diff=DIFF, title=FIX),
                          ([], ["the diff adds RX_VK_NEW_THING, which ### Flags and settings does not list"]))
         self.assertEqual(check.review(self.flags("None"), diff=DIFF, title=FIX)[1],

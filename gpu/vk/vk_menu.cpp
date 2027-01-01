@@ -2214,7 +2214,13 @@ void save() {
                 return;
             }
 #ifdef _WIN32
-            if (MoveFileExA(part.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING)) return;
+            // (Windows antivirus, indexers, or sync tools can briefly hold the target open: retry before falling back)
+            for (int tries = 0; tries < 10; tries++) {
+                if (MoveFileExA(part.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING)) return;
+                const DWORD err = GetLastError();
+                if (err != ERROR_SHARING_VIOLATION && err != ERROR_ACCESS_DENIED && err != ERROR_LOCK_VIOLATION) break;
+                if (tries + 1 < 10) Sleep(20);
+            }
 #else
             if (rename(part.c_str(), path.c_str()) == 0) return;
 #endif

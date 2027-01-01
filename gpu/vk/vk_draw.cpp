@@ -45,7 +45,6 @@
 #include "vk_fsr3.h"          // (AMD FSR 3.1 in the gameplay upscale's place)
 #include "vk_fsr3_inputs.h"
 #include "reactive_policy.h"
-#include "upscaler_rows.h"
 #include "pcache_stamp.h"
 #include "vk_reactive.h"   // (the upscalers' reactive mask: the scene copied before its transparent draws)
 #include "vk_dump.h"
@@ -3521,9 +3520,11 @@ int desc_reuse_level() {
     const int row = s.env ? -1 : desc_reuse_row.load(std::memory_order_relaxed);
     const int level = row < 0 ? s.level : row ? 2 : 1;
     static std::atomic<int> last{-1};
-    if (last.load(std::memory_order_relaxed) != level && last.exchange(level, std::memory_order_relaxed) >= 0)
-        logf("vk: Descriptor reuse %s (menu)", level == 2 ? "on: draws keep their descriptors through other slots' registrations"
-                                                          : "off: kept only while no registration at all was made");
+    // (the exchange's own answer decides: a second thread that came first at the same time finds the level already there)
+    if (last.load(std::memory_order_relaxed) != level)
+        if (const int before = last.exchange(level, std::memory_order_relaxed); before >= 0 && before != level)
+            logf("vk: Descriptor reuse %s (menu)", level == 2 ? "on: draws keep their descriptors through other slots' registrations"
+                                                              : "off: kept only while no registration at all was made");
     return level;
 }
 bool desc_slotgen_on() { return desc_reuse_level() == 2; }

@@ -186,7 +186,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Check out pinned SPIR-V headers
-        run: scripts/fetch_commit.sh https://github.com/KhronosGroup/SPIRV-Headers 496543121ce6419f23d6fa5d7194ba66c36212d2 _deps/spirv-headers
+        run: scripts/fetch_commit.sh https://github.com/KhronosGroup/SPIRV-Headers 04f10f650d514df88b76d25e83db360142c7b174 _deps/spirv-headers   # vulkan-sdk-1.4.341.0
       - name: Install Clang C++20, SPIR-V validator and ccache
         run: sudo apt-get update && sudo apt-get install -y clang spirv-tools ccache
       - name: Compiler cache

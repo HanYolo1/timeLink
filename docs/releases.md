@@ -42,8 +42,8 @@ CI makes each release with the job's own token (`github.token`, given to `releas
 secret and no bot account: on a push or a tag in the repository, GitHub gives it write access to that repository and to
 no other. That covers every call `release.py` makes: create a release, upload its files, edit and publish the draft,
 delete a nightly's release and its tag. Each repository releases into itself only, so no other token or fallback is
-needed. The token ends with the job. GitHub reads a workflow's `permissions:` key, so `release.yml` asks for
-`contents: write` and the other workflows ask for less.
+needed. The token ends with the job. GitHub reads a workflow's `permissions:` key: `release.yml` asks for `contents: write`
+in its publish job only, and its other jobs and the other workflows only read.
 
 ## The channels
 

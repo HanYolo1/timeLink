@@ -54,6 +54,13 @@ jobs:
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           global-json-file: launcher/scripts/dotnet-sdk.json
+      # (setup-dotnet only installs the pinned SDK: dotnet itself runs the newest one on the runner, whose image may hold a later
+      # one, with other runtime packs, unless a global.json above the project names the version. Not committed: a build from a
+      # checkout takes any .NET 10 SDK or later)
+      - name: The pinned SDK is the one used
+        run: |
+          cp scripts/dotnet-sdk.json global.json
+          dotnet --version
       - name: The Windows setup, the portable zip and the AppImage
         env:
           WINE_CHECK_EXE: ${{ runner.temp }}/wine-check/timeLinkLauncher.exe
@@ -76,7 +83,7 @@ jobs:
           out=$("$wine" "$RUNNER_TEMP/wine-check/timeLinkLauncher.exe" --self-check | tr -d '\r')
           echo "$out"
           grep -qxF "TimeLinkLauncher $TAG" <<<"$out" || { echo "::error::the Windows launcher does not answer --self-check with $TAG (it said: $out)"; exit 1; }
-      - uses: actions/upload-artifact@v4 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: timeLinkLauncher
           path: ${{ runner.temp }}/dist/timeLinkLauncher-*

@@ -54,6 +54,7 @@ static DWORD game_module_path(char *path, DWORD size) {   // (the options file's
     return snprintf(path, size, "./timeLink.exe");
 }
 static void logf(const char*, ...) { log_lines++; }
+static void widen() { if (getenv("FIXTURE_SLOW_FILE")) std::this_thread::sleep_for(std::chrono::milliseconds(5)); }
 BODY
 LEVEL
 int main(int argc, char **argv) {
@@ -124,6 +125,10 @@ def main():
     start = draw.index("std::atomic<int> desc_reuse_row{-1}")
     level = draw[start:draw.index(block(draw, "int desc_reuse_level() {"))] + block(draw, "int desc_reuse_level() {")
     level = level.replace("} // namespace\n", "").replace("namespace {\n", "") + "\n" + block(draw, "bool sampler_cache_on() {")
+    # (the threads' case: a wait between the look at the last level and the exchange, so that every thread is past the look)
+    if "last.exchange(" not in level:
+        raise SystemExit("desc_reuse_level's exchange moved: update this test")
+    level = level.replace("last.exchange(", "(widen(), last).exchange(")
     with tempfile.TemporaryDirectory(prefix="menu-env-on-") as tmp:
         work = Path(tmp)
         source, exe = work / "fixture.cpp", work / "fixture.exe"
