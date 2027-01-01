@@ -1422,6 +1422,30 @@ typedef struct { uint64_t magic, bytes, cls; } copy_prefix;   /* (cls: its pool 
 typedef struct { copy_prefix *p; uint64_t after; } dead_copy;
 static dead_copy *dead;
 static size_t ndead, cap_dead;
+/* (timelink) Submissions between their check of their handles and their push. The replay's count tells when a released copy
+   is read no more only for submissions already pushed: a release and the next walk fit between a submission's check and its
+   push (a replay that has caught up let the copy go at once), and the pool hands the block out again: the submission walked
+   another recording's bytes ("corrupt recording at submit"), or the replay did. While one is in between, a released copy has
+   no count to wait for (DEAD_UNSETTLED) and none is let go; the first walk with none in between gives it the count of then,
+   which that submission's push is in. A called recording is copied under copy_lock instead (inline_recording) */
+static volatile LONG copy_submitters;
+#define DEAD_UNSETTLED UINT64_MAX
+static uint64_t dead_after(void) {   /* (copy_lock held: a submission that checked a handle before it is counted) */
+    if (__atomic_load_n(&copy_submitters, __ATOMIC_SEQ_CST)) return DEAD_UNSETTLED;
+    /* (the held ones first: a flush between the two reads counts one twice, never leaves it out) */
+    const uint64_t held_now = held_count();
+    return rx_nvn_pushed() + held_now;
+}
+static void dead_copy_add(copy_prefix *p, uint64_t after) {   /* (copy_lock held) */
+    if (ndead == cap_dead) {
+        cap_dead = cap_dead ? cap_dead * 2 : 1024;
+        dead = (dead_copy *)realloc(dead, cap_dead * sizeof *dead);
+        if (!dead) die("released recordings' list");
+    }
+    dead[ndead].p = p;
+    dead[ndead].after = after;
+    ndead++;
+}
 /* (timelink) The live handles, a host set (open addressing, copy_lock held): a handle the game passes back is a host
    address, so it is used only when it is in the set, never on what the memory at that address holds. */
 static uint64_t *live_handles;
@@ -1467,8 +1491,11 @@ static void live_handle_remove(uint64_t h) {   /* (copy_lock held exclusively; b
     }
 }
 static void free_dead_copies(void) {   /* (copy_lock held) */
+    const uint64_t after = dead_after();
+    if (after == DEAD_UNSETTLED) return;   /* (a submission in between: the next walk) */
     const uint64_t done = rx_nvn_replayed();
     for (size_t i = 0; i < ndead;) {
+        if (dead[i].after == DEAD_UNSETTLED) dead[i].after = after;
         if (dead[i].after <= done) {
             InterlockedAdd64(&copy_bytes, -(LONG64)dead[i].p->bytes);
             pool_put(dead[i].p, (unsigned)dead[i].p->cls);
@@ -1480,9 +1507,9 @@ static void free_dead_copies(void) {   /* (copy_lock held) */
 }
 static void release_copies(uint64_t lo, uint64_t hi) {
     if (hi <= lo || !rec_buckets) return;
-    const uint64_t after = rx_nvn_pushed() + held_count();   /* (held submits name them too) */
     AcquireSRWLockExclusive(&copy_lock);
     free_dead_copies();
+    const uint64_t after = dead_after();   /* (held submits name them too) */
     /* (a range over 4 GiB: every bucket once instead of every block) */
     const uint64_t pages = ((hi - 1) >> rec_shift) - (lo >> rec_shift) + 1;
     const uint64_t steps = pages > REC_BUCKETS ? REC_BUCKETS : pages;
@@ -1497,13 +1524,7 @@ static void release_copies(uint64_t lo, uint64_t hi) {
             copy_prefix *p = (copy_prefix *)n->copy - 1;
             p->magic = 0;   /* (no submit names it any more) */
             live_handle_remove((uint64_t)(uintptr_t)n->copy);
-            if (ndead == cap_dead) {
-                cap_dead = cap_dead ? cap_dead * 2 : 1024;
-                dead = (dead_copy *)realloc(dead, cap_dead * sizeof *dead);
-            }
-            dead[ndead].p = p;
-            dead[ndead].after = after;
-            ndead++;
+            dead_copy_add(p, after);
             *pn = n->next;
             free(n);
             ncopies--;
@@ -1522,7 +1543,7 @@ static void sweep_overwritten_copies(void) {   /* (copy_lock held) */
     if (off < 0) off = env_on("HOS_NVN_NO_SWEEP");
     if (off || !rec_buckets) return;
     free_dead_copies();
-    const uint64_t after = rx_nvn_pushed() + held_count();
+    const uint64_t after = dead_after();
     size_t swept = 0;
     for (unsigned b = 0; b < REC_BUCKETS; b++) {
         for (rec_node **pn = &rec_buckets[b]; *pn;) {
@@ -1545,13 +1566,7 @@ static void sweep_overwritten_copies(void) {   /* (copy_lock held) */
             copy_prefix *pre = (copy_prefix *)n->copy - 1;
             pre->magic = 0;
             live_handle_remove((uint64_t)(uintptr_t)n->copy);
-            if (ndead == cap_dead) {
-                cap_dead = cap_dead ? cap_dead * 2 : 1024;
-                dead = (dead_copy *)realloc(dead, cap_dead * sizeof *dead);
-            }
-            dead[ndead].p = pre;
-            dead[ndead].after = after;
-            ndead++;
+            dead_copy_add(pre, after);
             *pn = n->next;
             free(n);
             ncopies--;
@@ -1666,24 +1681,32 @@ NV(nvnCommandBufferEndRecording) {
     RET((uint64_t)(uintptr_t)copy);
 }
 NV(nvnCommandBufferIsRecording) { RET(CB(P(0))->recording != 0); }
-static void check_handle(uint64_t h) {
-    AcquireSRWLockShared(&copy_lock);
-    const int live = live_handle_has(h);
-    ReleaseSRWLockShared(&copy_lock);
-    if (!live || ((const copy_prefix *)(uintptr_t)h - 1)->magic != COPY_MAGIC)
+static void check_handle_locked(uint64_t h) {   /* (copy_lock held, shared or not) */
+    if (!live_handle_has(h) || ((const copy_prefix *)(uintptr_t)h - 1)->magic != COPY_MAGIC)
         die("command handle %#llx is not a live recording", (unsigned long long)h);
 }
+/* (the copy stays only while copy_lock is held or the caller is counted in copy_submitters) */
+static void check_handle(uint64_t h) {
+    AcquireSRWLockShared(&copy_lock);
+    check_handle_locked(h);
+    ReleaseSRWLockShared(&copy_lock);
+}
 /* a called recording is copied into the caller at the call (it is complete now; the game may retire it before the
-   caller is submitted) */
+   caller is submitted). (timelink) Under copy_lock, shared, from the check to the last read: a release meanwhile waits */
 static void inline_recording(nvn_cmd *o, uint64_t h) {
-    check_handle(h);
+    AcquireSRWLockShared(&copy_lock);
+    check_handle_locked(h);
     const copy_prefix *pre = (const copy_prefix *)(uintptr_t)h - 1;
     const size_t total = (size_t)pre->bytes - sizeof *pre;   /* BEGIN, the records, END: the records in one copy */
-    if (total <= 16) return;
+    if (total <= 16) {
+        ReleaseSRWLockShared(&copy_lock);
+        return;
+    }
     const size_t n = total - 16;
     cmd_rec *r = cmd_host(o);
     cmd_reserve_rec(r, n);
     memcpy(r->cur, (const uint8_t *)(uintptr_t)h + 8, n);
+    ReleaseSRWLockShared(&copy_lock);
     r->cur += n;
     o->cmd_used += n;
     o->hw_used += n;
@@ -2391,6 +2414,7 @@ NV(nvnQueueSubmitCommands) {
             hos_log("nvn: QueueSubmitCommands #%ld: queue %p (its #%llu), %d handles (lr %#llx)", (long)i, (void *)q,
                     (unsigned long long)q->submits, n, (unsigned long long)c->x[30]);
     }
+    __atomic_add_fetch(&copy_submitters, 1, __ATOMIC_SEQ_CST);   /* (until its push or its place among the held) */
     for (int i = 0; i < n; i++) {
         check_handle(h[i]);
         resolve_deferred((uint8_t *)(uintptr_t)h[i]);
@@ -2402,6 +2426,7 @@ NV(nvnQueueSubmitCommands) {
            Nothing in the replay runs guest code or needs the core) */
         const int away = hos_vcore_away();
         rx_nvn_submit_q(h, n, (uint64_t)(uintptr_t)q);
+        __atomic_sub_fetch(&copy_submitters, 1, __ATOMIC_SEQ_CST);
         if (away) hos_vcore_back();
         return;
     }
@@ -2414,6 +2439,7 @@ NV(nvnQueueSubmitCommands) {
     memcpy(held[nheld].h, h, 8 * (size_t)n);
     nheld++;
     LeaveCriticalSection(&held_cs);
+    __atomic_sub_fetch(&copy_submitters, 1, __ATOMIC_SEQ_CST);
 }
 
 /* ---- window ---- */
