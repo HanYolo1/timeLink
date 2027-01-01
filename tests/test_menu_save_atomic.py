@@ -304,6 +304,114 @@ int main(int argc, char** argv) {
 '''
 
 
+WIN_RETRY_FIXTURE = r'''#include <cerrno>
+#include <cstdarg>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <mutex>
+#include <string>
+#include <vector>
+#define CHECK(x) do { if (!(x)) { std::fprintf(stderr, "FAIL:%d %s\n", __LINE__, #x); std::exit(1); } } while (0)
+using DWORD = uint32_t;
+constexpr DWORD INVALID_FILE_ATTRIBUTES = 0xFFFFFFFFu;
+constexpr DWORD FILE_ATTRIBUTE_READONLY = 0x1u;
+constexpr DWORD FILE_ATTRIBUTE_REPARSE_POINT = 0x400u;
+constexpr DWORD MOVEFILE_REPLACE_EXISTING = 0x1u;
+constexpr DWORD ERROR_ACCESS_DENIED = 5u;
+constexpr DWORD ERROR_SHARING_VIOLATION = 32u;
+constexpr DWORD ERROR_LOCK_VIOLATION = 33u;
+constexpr DWORD ERROR_PATH_NOT_FOUND = 3u;
+static DWORD last_err = 0;
+static int move_calls = 0, sleep_calls = 0, fail_count = 0;
+static DWORD fail_err = ERROR_SHARING_VIOLATION;
+static DWORD GetLastError() { return last_err; }
+static DWORD GetFileAttributesA(const char*) { return 0; }
+static void Sleep(DWORD) { sleep_calls++; }
+static int MoveFileExA(const char* src, const char* dst, DWORD) {
+    move_calls++;
+    if (move_calls <= fail_count) {
+        last_err = fail_err;
+        return 0;
+    }
+    return std::rename(src, dst) == 0 ? 1 : 0;
+}
+
+enum { HOS_SW_N = 16, HOS_KEY_OC_NOTE_L = 24, HOS_KEY_OC_NOTE_X = 28, HOS_KEY_N = 30 };
+enum { HOS_BIND_PAD, HOS_BIND_KEY };
+struct Out { unsigned w, h; };
+struct Options { int preset = 1, fps_cap = 0, vram_budget = 1, output_res = 0, ultrawide = 1, game_lang = 0, budget = 1,
+                 hold_toggle = 0, gpu_device = 0; } opts;
+struct Row { const char* name; int* value; };
+Row rows[] = {{"Quality preset", &opts.preset}, {"Game frame rate cap", &opts.fps_cap}};
+std::string dir;
+std::vector<std::string> logged;
+void logf(const char* fmt, ...) {
+    char b[512];
+    va_list a;
+    va_start(a, fmt);
+    std::vsnprintf(b, sizeof b, fmt, a);
+    va_end(a);
+    logged.push_back(b);
+}
+std::string ini_path() { return dir + "/timeLink_options.ini"; }
+const char* ini_key(const Row& r) {
+    static char k[32];
+    size_t n = 0;
+    for (const char* p = r.name; *p && n + 1 < sizeof k; p++) k[n++] = *p == ' ' ? '_' : (char)(*p | 0x20);
+    k[n] = 0;
+    return k;
+}
+int saved_value(int* v) { return *v; }
+int custom_index() { return 1; }
+bool env_holds(const int*) { return false; }
+Out player_custom_output{0, 0};
+Out output_at(int) { return {1280, 800}; }
+int aspect_started = 0, ultrawide_read = 1;
+bool aspect_follows_host(int) { return true; }
+std::string mic_want;
+unsigned long long auto_for = 0, auto_tuned = 0;
+namespace gpu_choice { struct Card {}; inline std::string card_id(const std::vector<Card>&, int) { return {}; } }
+std::vector<gpu_choice::Card> gpu_device_cards;
+std::string gpu_saved_card;
+bool gpu_card_missing = false;
+struct { int steps = 0; bool went_down = false; } auto_tuning;
+const char* const bind_names[HOS_KEY_N] = {"a", "b", "x", "y", "ls", "rs", "l", "r", "zl", "zr", "plus", "minus", "left",
+    "up", "right", "down", "move_up", "move_down", "move_left", "move_right", "cam_up", "cam_down", "cam_left", "cam_right",
+    "note_l", "note_r", "note_a", "note_y", "note_x", "walk"};
+struct Host { int (*binding)(int set, int button, int slot); };
+int binding(int, int, int) { return 0; }
+Host host_v{binding};
+Host* host = &host_v;
+bool can_bind() { return false; }
+
+@SAVE@
+
+int main(int argc, char** argv) {
+    CHECK(argc == 2);
+    dir = argv[1];
+    // 1. Transient ERROR_SHARING_VIOLATION succeeds on retry without falling back to in-place write
+    fail_count = 3, fail_err = ERROR_SHARING_VIOLATION, move_calls = 0, sleep_calls = 0;
+    opts.fps_cap = 2;
+    save();
+    CHECK(move_calls == 4 && sleep_calls == 3 && logged.empty());
+    // 2. Non-transient error stops retrying immediately and falls back
+    fail_count = 10, fail_err = ERROR_PATH_NOT_FOUND, move_calls = 0, sleep_calls = 0;
+    opts.fps_cap = 3;
+    save();
+    CHECK(move_calls == 1 && sleep_calls == 0 && logged.size() == 1);
+    // 3. Persistent ERROR_ACCESS_DENIED tries 10 times (9 sleeps) then falls back cleanly
+    fail_count = 99, fail_err = ERROR_ACCESS_DENIED, move_calls = 0, sleep_calls = 0;
+    opts.fps_cap = 4;
+    save();
+    CHECK(move_calls == 10 && sleep_calls == 9);
+    std::printf("menu save: win_retry ok\n");
+    return 0;
+}
+'''
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--cxx", default="g++")
@@ -313,7 +421,8 @@ def main():
         print("SKIP: as root the read-only cases' modes do not hold")
         return
     src = (ROOT / "gpu/vk/vk_menu.cpp").read_text(encoding="utf-8")
-    fixture = FIXTURE.replace("@SAVE@", block(src, "void save() {"))
+    save_src = block(src, "void save() {")
+    fixture = FIXTURE.replace("@SAVE@", save_src)
     failed = []
     with tempfile.TemporaryDirectory(prefix="menu-save-") as tmp:
         cpp = Path(tmp) / "menu_save.cpp"
@@ -328,6 +437,16 @@ def main():
             os.chmod(data, 0o755)   # (a folder a case left read-only: the clean-up can remove it)
             if r.returncode:
                 failed.append(case)
+        win_save = save_src.replace("#ifdef _WIN32", "#ifdef TIMELINK_TEST_WIN32").replace("#ifndef _WIN32", "#ifndef TIMELINK_TEST_WIN32")
+        win_cpp = Path(tmp) / "menu_save_win.cpp"
+        win_cpp.write_text(WIN_RETRY_FIXTURE.replace("@SAVE@", win_save), encoding="utf-8")
+        win_exe = Path(tmp) / "menu-save-win"
+        subprocess.run([a.cxx, "-std=c++20", "-DTIMELINK_TEST_WIN32", "-Wall", "-Wextra", "-Werror", "-Wno-unused-function",
+                        str(win_cpp), "-o", str(win_exe)], check=True)
+        win_dir = Path(tmp) / "win_retry"
+        win_dir.mkdir()
+        if subprocess.run([str(win_exe), str(win_dir)], timeout=60).returncode:
+            failed.append("win_retry")
     if failed:
         raise SystemExit("FAIL: " + ", ".join(failed))
     print("PASS: the options file is replaced whole or not at all, and saved wherever it was before")
