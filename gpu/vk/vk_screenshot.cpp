@@ -61,6 +61,7 @@ void say(ScreenshotState state, std::string file = "") {
 }
 
 bool make_buffers(Shot& s, bool hdr) {
+    if (!s.w || !s.h) return false;
     const uint64_t bytes = (uint64_t)s.w * s.h * 4;
     VkImageCreateInfo ci{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
     ci.imageType = VK_IMAGE_TYPE_2D;
@@ -188,6 +189,10 @@ void run(const ShotRef& s, bool hdr) {
 }  // namespace
 
 bool screenshot_take(std::string (*folder)()) {
+    if (!dev.swap_extent.width || !dev.swap_extent.height) {
+        say(ScreenshotState::NoFrame);
+        return false;
+    }
     if (busy.fetch_add(1) >= (int)kMost) {
         busy--;
         say(ScreenshotState::Busy);
@@ -275,8 +280,20 @@ void screenshot_collect(VkFence waited) {
     if (!to_collect.load(std::memory_order_acquire)) return;
     std::lock_guard lk(mu);
     std::erase_if(copying, [&](const ShotRef& s) {
-        if (s->done != waited && vkGetFenceStatus(dev.device, s->done) != VK_SUCCESS) return false;
+        if ((!waited || s->done != waited) && vkGetFenceStatus(dev.device, s->done) != VK_SUCCESS) return false;
         s->step = Shot::Copied;
+        return true;
+    });
+    to_collect = (int)copying.size();
+    cv.notify_all();
+}
+
+void screenshot_abort(VkFence fence) {
+    if (!to_collect.load(std::memory_order_acquire)) return;
+    std::lock_guard lk(mu);
+    std::erase_if(copying, [&](const ShotRef& s) {
+        if (fence && s->done != fence) return false;
+        s->step = Shot::Failed;
         return true;
     });
     to_collect = (int)copying.size();

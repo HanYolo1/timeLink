@@ -23,6 +23,8 @@ void screenshot_record(VkCommandBuffer cmd, VkFence done, VkImage src, uint32_t 
                        VkImage hdr, bool pq, PresentRect rect);
 /// (present_image, before the fence it waited for is reset) the copies the GPU has done go to their threads
 void screenshot_collect(VkFence waited);
+/// (present_image, if the copy's submit failed) release waiting screenshot threads instead of stalling on an unsignalled fence
+void screenshot_abort(VkFence fence);
 
 /// How the last screenshot went, for the note on screen
 enum class ScreenshotState { None, Saving, Saved, NoFolder, NoMemory, NoFrame, NotWritten, Busy };
