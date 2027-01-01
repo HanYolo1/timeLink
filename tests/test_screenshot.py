@@ -184,23 +184,163 @@ def read_png(data):
     return w, h, depth, chunks, bytes(out)
 
 
+LIFECYCLE = r'''
+#include <algorithm>
+#include <atomic>
+#include <condition_variable>
+#include <cstdint>
+#include <cstdio>
+#include <ctime>
+#include <deque>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <thread>
+#include <vector>
+
+using VkResult = int;
+using VkDevice = int;
+using VkImage = int;
+using VkBuffer = int;
+using VkFence = int;
+using VmaAllocation = void*;
+enum {
+    VK_SUCCESS = 0,
+    VK_NOT_READY = 1,
+    VK_NULL_HANDLE = 0,
+    VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO = 14,
+    VK_IMAGE_TYPE_2D = 1,
+    VK_FORMAT_R8G8B8A8_UNORM = 37,
+    VK_SAMPLE_COUNT_1_BIT = 1,
+    VK_IMAGE_USAGE_TRANSFER_DST_BIT = 2,
+    VK_IMAGE_USAGE_TRANSFER_SRC_BIT = 1,
+    VK_BUFFER_USAGE_TRANSFER_DST_BIT = 2,
+};
+struct VkExtent3D { uint32_t width, height, depth; };
+struct VkImageCreateInfo {
+    int sType = 0; const void* pNext = nullptr; unsigned flags = 0; int imageType = 0; int format = 0;
+    VkExtent3D extent{}; uint32_t mipLevels = 0, arrayLayers = 0; int samples = 0; unsigned usage = 0;
+};
+enum class ScreenshotState { None, Saving, Saved, NoFolder, NoMemory, NoFrame, NotWritten, Busy };
+struct ScreenshotNote { ScreenshotState state = ScreenshotState::None; int64_t at = 0; std::string file; };
+static struct {
+    VkDevice device = 1;
+    struct { uint32_t width = 0, height = 0; } swap_extent;
+    bool hdr = false;
+} dev;
+static struct { int hdr_white = 200; } opts;
+static int create_image_calls = 0, create_buf_calls = 0;
+static VkFence signaled_fence = 0;
+static int64_t prof_now() { return 1; }
+static bool create_image(const VkImageCreateInfo&, VkImage& img, VmaAllocation&, bool) { create_image_calls++; img = 1; return true; }
+static bool create_buffer_cached(uint64_t, unsigned, VkBuffer& buf, VmaAllocation&, void** map, bool) {
+    static char dummy[16];
+    create_buf_calls++;
+    buf = 1;
+    if (map) *map = dummy;
+    return true;
+}
+static VkResult vkGetFenceStatus(VkDevice, VkFence f) { return (f && f == signaled_fence) ? VK_SUCCESS : VK_NOT_READY; }
+
+constexpr size_t kMost = 3;
+struct Shot {
+    std::string (*folder)() = nullptr;
+    std::time_t when = 0;
+    uint32_t w = 0, h = 0;
+    float white = 200;
+    VkImage image = VK_NULL_HANDLE;
+    VmaAllocation image_alloc = nullptr;
+    struct Readback { VkBuffer buf = VK_NULL_HANDLE; VmaAllocation alloc = nullptr; void* map = nullptr; bool used = false; } sdr, hdr;
+    VkFence done = VK_NULL_HANDLE;
+    uint32_t pw = 0, ph = 0;
+    bool hdr_saved = false;
+    enum { Waiting, Copying, Copied, Failed } step = Waiting;
+};
+using ShotRef = std::shared_ptr<Shot>;
+static std::mutex mu, note_mu;
+static std::condition_variable cv;
+static std::deque<ShotRef> copying;
+static std::atomic<int> to_collect{0}, busy{0};
+static ScreenshotNote note;
+static std::atomic<int64_t> note_at{0};
+static void say(ScreenshotState state, std::string file = "") {
+    std::lock_guard lk(note_mu);
+    note = {state, prof_now(), std::move(file)};
+    note_at = note.at;
+}
+static void run(const ShotRef&, bool) {}
+
+// @MAKE_BUFFERS@
+// @TAKE@
+// @COLLECT@
+// @ABORT@
+
+#define CHECK(x) do { if (!(x)) { std::printf("FAIL: line %d: %s\n", __LINE__, #x); return 1; } } while (0)
+int main() {
+    // 1. make_buffers rejects zero width or height before calling Vulkan allocators
+    Shot s0{};
+    s0.w = 0, s0.h = 720;
+    CHECK(!make_buffers(s0, false));
+    s0.w = 1280, s0.h = 0;
+    CHECK(!make_buffers(s0, true));
+    CHECK(create_image_calls == 0 && create_buf_calls == 0);
+    s0.w = 1280, s0.h = 720;
+    CHECK(make_buffers(s0, false) && create_image_calls == 1 && create_buf_calls == 1);
+
+    // 2. screenshot_take rejects 0x0 swap_extent immediately with NoFrame
+    dev.swap_extent = {0, 0};
+    CHECK(!screenshot_take(nullptr));
+    CHECK(note.state == ScreenshotState::NoFrame && busy.load() == 0);
+    dev.swap_extent = {1280, 0};
+    CHECK(!screenshot_take(nullptr));
+    CHECK(note.state == ScreenshotState::NoFrame && busy.load() == 0);
+
+    // 3. screenshot_collect(VK_NULL_HANDLE) collects only signalled fences, never unsignalled ones
+    auto a = std::make_shared<Shot>(), b = std::make_shared<Shot>();
+    a->done = 11, a->step = Shot::Copying;
+    b->done = 22, b->step = Shot::Copying;
+    copying = {a, b}, to_collect = 2;
+    signaled_fence = 11;
+    screenshot_collect(VK_NULL_HANDLE);
+    CHECK(a->step == Shot::Copied && b->step == Shot::Copying && to_collect.load() == 1);
+
+    // 4. screenshot_abort fails matching fence without disturbing others
+    auto c = std::make_shared<Shot>();
+    c->done = 33, c->step = Shot::Copying;
+    copying.push_back(c), to_collect = 2;
+    screenshot_abort(22);
+    CHECK(b->step == Shot::Failed && c->step == Shot::Copying && to_collect.load() == 1);
+    screenshot_abort(33);
+    CHECK(c->step == Shot::Failed && to_collect.load() == 0);
+    return 0;
+}
+'''
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cxx", default="clang++")
     args = parser.parse_args()
     menu = (VK / "vk_menu.cpp").read_text(encoding="utf-8")
     replay = (VK / "vk_replay.cpp").read_text(encoding="utf-8")
+    shot = (VK / "vk_screenshot.cpp").read_text(encoding="utf-8")
 
     with tempfile.TemporaryDirectory(prefix="screenshot-") as tmp:
         tmp = Path(tmp)
         keys = KEYS.replace("// @KEYS@", re.search(r"constexpr int shot_keys\[\] = .*?;\nconstexpr int kShotKeys = .*?;", menu, re.S).group(0))
         keys = keys.replace("// @PRESSED@", function(menu, "bool screenshot_pressed(bool mine) {"))
-        for name, text in (("screenshot-encoder", ENCODER), ("screenshot-keys", keys)):
+        lifecycle = (LIFECYCLE
+                     .replace("// @MAKE_BUFFERS@", function(shot, "bool make_buffers(Shot& s, bool hdr) {"))
+                     .replace("// @TAKE@", function(shot, "bool screenshot_take(std::string (*folder)()) {"))
+                     .replace("// @COLLECT@", function(shot, "void screenshot_collect(VkFence waited) {"))
+                     .replace("// @ABORT@", function(shot, "void screenshot_abort(VkFence fence) {")))
+        for name, text in (("screenshot-encoder", ENCODER), ("screenshot-keys", keys), ("screenshot-lifecycle", lifecycle)):
             (tmp / (name + ".cpp")).write_text(text, encoding="utf-8")
             subprocess.run([args.cxx, "-std=c++20", "-O2", "-Wall", "-Wextra", "-Wno-unused-parameter", "-I" + str(VK),
                             str(tmp / (name + ".cpp")), "-o", str(tmp / (name + ".exe"))], check=True)
-        done = subprocess.run([str(tmp / "screenshot-keys.exe")], capture_output=True, text=True)
-        check(done.returncode == 0, "the Screenshot key: " + done.stdout)
+        for name, label in (("screenshot-keys", "the Screenshot key"), ("screenshot-lifecycle", "screenshot lifecycle guards")):
+            done = subprocess.run([str(tmp / (name + ".exe"))], capture_output=True, text=True)
+            check(done.returncode == 0, label + ": " + done.stdout)
         colours = subprocess.run([str(tmp / "screenshot-encoder.exe"), str(tmp)], check=True, capture_output=True, text=True).stdout
 
         files = sorted(tmp.glob("*.png"))
@@ -226,8 +366,14 @@ def main():
     check("if (src && !present_kind.load()) screenshot_record(" in present, "a made frame could be the screenshot")
     check(present.index("const VkImage hdr_image") < record < present.index("menu_record(f.cmd"),
           "the screenshot is not copied between the window's picture and the overlays")
+    check(present.index("screenshot_collect(VK_NULL_HANDLE);") < present.index("if (presenter_surface_lost.exchange("),
+          "finished screenshots are not collected before early returns in present_image")
     check(present.index("vkWaitForFences(dev.device, 1, &f.done") < present.index("screenshot_collect(f.done);") <
           present.index("vkResetFences(dev.device, 1, &f.done)"), "a copy's fence is reset before it is collected")
+    submit = present.find("submit_or_retry(") if "submit_or_retry(" in present else present.find("vkQueueSubmit2(")
+    check("screenshot_abort(f.done);" in present and
+          0 <= submit < present.index("screenshot_abort(f.done);") < present.index("if (present_defer_into)"),
+          "failed present submit does not abort copying screenshots")
     check("&r == &rows[kScreenshotRow]) screenshot_take(screenshots_folder)" in function(menu, "void menu_tick() {"),
           "Enter on Take a screenshot does not take one")
     check("constexpr int kScreenshotRow = kBugReportRow - 1;" in menu and

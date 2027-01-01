@@ -4926,6 +4926,7 @@ static bool acquire_fence_ready() {
 void present_image(VkImage src, uint32_t sw, uint32_t sh, const int crop[4], VkImageView view,
                    VkFormat framegen_format) {
     std::lock_guard lk(present_image_mu);
+    screenshot_collect(VK_NULL_HANDLE);   // (collect finished copies even when minimized/surface-lost returns early)
     static int hdr_was = -1;   // (the Insert menu's HDR as the swapchain was made for it; -1: not yet looked at)
     const bool hdr_changed = hdr_was >= 0 && hdr_was != opts.hdr;   // (turned on or off: the swapchain's format)
     if (hdr_was < 0) hdr_was = opts.hdr;
@@ -5206,6 +5207,7 @@ void present_image(VkImage src, uint32_t sw, uint32_t sh, const int crop[4], VkI
     res = submit_or_retry(si, f.done);
     if (res == VK_ERROR_DEVICE_LOST) device_lost();
     if (res != VK_SUCCESS) {
+        screenshot_abort(f.done);
         present_submit_failed(f, log_slot, res, qk);
         return;
     }
