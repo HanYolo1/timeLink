@@ -22,6 +22,8 @@ Each is a runtime switch where it can be, so the game's own path stays reachable
 - The OptimizeChangeBank thread's allocations tried again when their heap is full (host/oot_heap_retry.c): f_804566e0's two
   calls of f_80522050, its GPU memory (GPU_ALLOC_SITES), and its two tryAllocs of CPU buffers (HEAP_ALLOC_SITES). They went on
   with a null pointer and crashed writing through it (issue 1697). The supported build only.
+- The sound stop queue's adder, f_833316a0, run with the queue's own mutex held (host/oot_sound_queue.c, the supported build only):
+  it added to the queue with no lock while another thread's update emptied it, the crash entering adult Lost Woods.
 - Ocarina note controls: the note-wait action's start (f_828a9190) and tick (f_828a9280) report the wait to the host (hos_oc_wait, hos_oc_beat), which swaps the five notes for its own controls (host/nn_hid.c); a tick whose gates refuse reports no wait, so a dialogue keeps its buttons.
 """
 import collections
@@ -1207,6 +1209,26 @@ def patch_heap_retry(s):
     return s, found
 
 
+# (the adder's own body moves to a static function beside it, and f_833316a0 calls the host with it: every return and tail call of
+# the body then comes back to the host, which unlocks. Both stay in one file, the definition's line the lift's own)
+SOUND_QUEUE_HEAD = "void f_833316a0(Ctx *__restrict A64_NOESC c) {\n"
+SOUND_QUEUE_NEW = ("static void game_833316a0(Ctx *__restrict A64_NOESC c);\n" + SOUND_QUEUE_HEAD +
+                   "    hos_oot_sound_queue_add(c, game_833316a0);   /* (nx2/oot_patches.py: host/oot_sound_queue.c) */\n"
+                   "}\n"
+                   "static void game_833316a0(Ctx *__restrict A64_NOESC c) {\n")
+SOUND_QUEUE_DECL = "void hos_oot_sound_queue_add(Ctx *A64_NOESC c, A64Fn game);\n"
+
+
+def patch_sound_queue(s):
+    """The sound stop queue's adder under the queue's lock: (text, 1 when made now or found made)"""
+    if SOUND_QUEUE_NEW in s:
+        return s, 1
+    if s.count(SOUND_QUEUE_HEAD) != 1 or s.count('#include "a64.h"\n') != 1:
+        return s, 0
+    s = s.replace(SOUND_QUEUE_HEAD, SOUND_QUEUE_NEW, 1)
+    return s.replace('#include "a64.h"\n', '#include "a64.h"\n' + SOUND_QUEUE_DECL, 1), 1
+
+
 # (the wait action's start and tick, code_033.c; the anchors carry call-return PC literals, so each is once in its function)
 OC_DECL = ("extern volatile int hos_oc_wait;\nextern volatile int hos_oc_last_kind;\n"
            "extern volatile unsigned hos_oc_beat;\n"
@@ -1421,6 +1443,11 @@ def patch_file(s, name, protect_hearts=False):
     if heap != out:
         lines.append("oot_patches: heap-full retries of the OptimizeChangeBank allocations in " + name)
     out = heap
+    queue, found = patch_sound_queue(out) if protect_hearts else (out, 0)
+    counts["sound stop queue"] += found
+    if queue != out:
+        lines.append("oot_patches: the sound stop queue's adder under the queue's lock in " + name)
+    out = queue
     out, whole = patch_whole_frames(out)
     counts["whole sites"] += out.count(WHOLE_MARK)   # (made now, or by an earlier run over this file)
     if whole:
@@ -1512,6 +1539,7 @@ def report(paths, counts, protect_hearts=False):
         done["disable camera centering"] = 0
         done["scene format"] = 0
         done["zstd stream hook"] = 0
+        done["sound stop queue"] = 0
     total = collections.Counter()
     for c in counts:
         total.update(c)
