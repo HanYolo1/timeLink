@@ -56,6 +56,7 @@
 #endif
 #include "vk_programs.h"
 #include "readback_late.h"
+#include "submit_retry.h"    // (timelink: a submit refused for want of memory made again)
 #include "vk_work.h"   // (after the others: counts the commands that do GPU work, for full_barrier)
 
 namespace mkwvk {
@@ -74,6 +75,56 @@ std::atomic<uint64_t> timeline_sent{0};   // (the highest value a submission alr
 void note_timeline_sent(uint64_t v) {
     uint64_t was = timeline_sent.load(std::memory_order_relaxed);
     while (v > was && !timeline_sent.compare_exchange_weak(was, v, std::memory_order_relaxed)) {}
+}
+// ---- (timelink) a submit the driver refused for want of memory: memory given back and the submit made again
+// (submit_retry.h). The replay's vkQueueSubmit2 calls go through submit_or_retry, each under dev.present_mu ----
+bool submit_retry_on() {
+    static const bool on = [] {
+        const char* e = getenv("RX_VK_SUBMIT_RETRY");
+        const bool v = !(e && env_value_off(e));
+        if (!v) logf("vk: a submit refused for want of memory is dropped, as before (RX_VK_SUBMIT_RETRY=0)");
+        return v;
+    }();
+    return on;
+}
+/// (a test: RX_VK_TEST_SUBMIT_REFUSE=<n> answers the first try of every n-th submit with VK_ERROR_OUT_OF_DEVICE_MEMORY without
+/// making it, as AMD's Windows driver answered a Legion Go's, so any card plays the refusal and what follows it. Unset: never)
+bool test_submit_refused() {
+    static const uint64_t every = getenv("RX_VK_TEST_SUBMIT_REFUSE") ? (uint64_t)std::max(0, atoi(getenv("RX_VK_TEST_SUBMIT_REFUSE"))) : 0;
+    static uint64_t submits = 0;   // (dev.present_mu)
+    return every && ++submits % every == 0;
+}
+/// What a refused submit does before it is made again (dev.present_mu held, so the queue is this thread's): it waits for the
+/// GPU's work before it, so nothing in flight holds memory resident, and tells the next present (texture_memory_refused) to
+/// free the idle staging arenas and the reaper's queue. Not here: under the queue's lock nothing may be destroyed (a destroy's
+/// rec::boundary can wait for the recorder, whose part's submit waits for this lock), and the arenas are the replay thread's
+void submit_give_back(int tried, VkResult res) {
+    const auto t0 = std::chrono::steady_clock::now();
+    vkQueueWaitIdle(dev.queue);
+    texture_memory_refused();
+    static std::atomic<int> told{0};
+    if (told.fetch_add(1, std::memory_order_relaxed) < 16)
+        logf("vk: a submit refused for want of memory (%d): the GPU's work before it waited for (%.1f ms), the idle staging and "
+             "the reaper's queue freed at the next present; made again (try %d of %d)", (int)res,
+             std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count(), tried + 1, submit_retry::kTries);
+}
+/// vkQueueSubmit2 of one submit (dev.present_mu held), made again after submit_give_back while the driver refuses it for want
+/// of memory (submit_retry.h)
+VkResult submit_or_retry(const VkSubmitInfo2& si, VkFence fence) {
+    int tries = 0;
+    VkResult last = VK_SUCCESS;
+    const VkResult res = submit_retry::submit(
+        [&] {
+            const bool refuse = !tries++ && test_submit_refused();
+            return last = refuse ? VK_ERROR_OUT_OF_DEVICE_MEMORY : vkQueueSubmit2(dev.queue, 1, &si, fence);
+        },
+        [&](int tried) { submit_give_back(tried, last); }, [] { return submit_retry_on(); });
+    if (tries > 1) {
+        static std::atomic<int> told{0};
+        if (told.fetch_add(1, std::memory_order_relaxed) < 16)
+            logf("vk: the refused submit %s on try %d", res == VK_SUCCESS ? "was taken" : "was refused again, dropped", tries);
+    }
+    return res;
 }
 // ---- (timelink) recordings by number: a second timeline, signalled at the end of every recording with its number, and the
 // recording each submission was finished in. The timeline above is signalled only as far as no older submission is stopped
@@ -262,7 +313,7 @@ void queue_flush_locked() {   // (dev.present_mu held)
     si.pNext = reflex_submit_id(nullptr, pend.reflex);   // (NVIDIA Reflex: the game frame of the batch's first command buffer)
     VkSemaphoreSubmitInfo sparse_wait;   // (timeLink: after the sparse mirrors' binds, RX_VK_MIRROR_SPARSE)
     if (memory_sparse_wait(&sparse_wait)) si.waitSemaphoreInfoCount = 1, si.pWaitSemaphoreInfos = &sparse_wait;
-    const VkResult res = vkQueueSubmit2(dev.queue, 1, &si, VK_NULL_HANDLE);
+    const VkResult res = submit_or_retry(si, VK_NULL_HANDLE);
     static int failures;
     if (res != VK_SUCCESS && failures++ < 8) logf("vk: batched submit %llu failed (%d)", (unsigned long long)batch_next, (int)res);
     if (res == VK_ERROR_DEVICE_LOST) device_lost();
@@ -817,7 +868,7 @@ void submit_recording(Recording& r, bool signal_value = true, uint64_t signal_at
     si.pNext = reflex_submit_id(nullptr);   // (NVIDIA Reflex: the frame being made)
     VkSemaphoreSubmitInfo sparse_wait;   // (timeLink: after the sparse mirrors' binds, RX_VK_MIRROR_SPARSE)
     if (memory_sparse_wait(&sparse_wait)) si.waitSemaphoreInfoCount = 1, si.pWaitSemaphoreInfos = &sparse_wait;
-    const VkResult res = vkQueueSubmit2(dev.queue, 1, &si, r.fence);
+    const VkResult res = submit_or_retry(si, r.fence);
     r.submitted = res == VK_SUCCESS;
     static int failures;
     if (res != VK_SUCCESS && failures++ < 8) logf("vk: submit %llu failed (%d)", (unsigned long long)r.value, (int)res);
@@ -2170,7 +2221,7 @@ const uint8_t* replay_handle(VkCommandBuffer& cmd, const uint8_t* h, bool may_st
         si.pNext = reflex_submit_id(nullptr);   // (NVIDIA Reflex: the frame being made; after the flush, which tags its own)
         VkSemaphoreSubmitInfo sparse_wait;   // (timeLink: after the sparse mirrors' binds, RX_VK_MIRROR_SPARSE)
         if (memory_sparse_wait(&sparse_wait)) si.waitSemaphoreInfoCount = 1, si.pWaitSemaphoreInfos = &sparse_wait;
-        const VkResult res = vkQueueSubmit2(dev.queue, 1, &si, j->r->fence);
+        const VkResult res = submit_or_retry(si, j->r->fence);
         j->r->submitted = res == VK_SUCCESS;
         if (res != VK_SUCCESS) logf("vk: segment submit %llu failed (%d)", (unsigned long long)j->r->value, (int)res);
         if (res == VK_ERROR_DEVICE_LOST) device_lost();
@@ -4692,6 +4743,51 @@ bool present_thread_on();
 void present_hand_off(uint32_t index, VkFence done);
 void present_finish(VkResult res, bool on_presenter);
 std::atomic<bool> presenter_surface_lost{false};   // (the presenter thread's present: VK_ERROR_SURFACE_LOST_KHR, for present_image)
+/// A frame slot's acquire semaphore made again, where the slots have one: a slot whose images are acquired with a fence has no
+/// `acquired`, and nothing to do (a template, so that both kinds compile). False: not made
+template <class F>
+bool renew_acquire_semaphore(F& f) {
+    if constexpr (requires { f.acquired; }) {
+        VkSemaphore made = VK_NULL_HANDLE;
+        VkSemaphoreCreateInfo ci{VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
+        if (vkCreateSemaphore(dev.device, &ci, nullptr, &made) != VK_SUCCESS) return false;
+        vkDestroySemaphore(dev.device, f.acquired, nullptr);
+        f.acquired = made;
+    }
+    return true;
+}
+/// When present_image's copy submit fails (not VK_ERROR_DEVICE_LOST), skip presenting the unsignalled swapchain image,
+/// retire/recreate the swapchain so the acquired image is not stranded, and replace f.done (signalled) and the acquire semaphore
+/// so the next cycle cannot deadlock on vkWaitForFences or reuse an unwaited acquire semaphore.
+void present_submit_failed(Frame& f, int log_slot, VkResult res, std::unique_lock<std::mutex>& qk) {
+    static int logged = 0;
+    if (logged++ < 8) logf("vk: present submit failed (VkResult %d): frame dropped, swapchain recreated", (int)res);
+    log_slots[log_slot].used = false;
+    qk.unlock();
+    present_thread_drain();
+    qk.lock();
+    const uint32_t w = dev.swap_extent.width, h = dev.swap_extent.height;
+    // (the old swapchain goes first and is never passed as oldSwapchain: its acquired image is never given back, and AMD's
+    // Windows driver, given such a chain, did not return from vkCreateSwapchainKHR for 20 s with the queue's lock held)
+    retire_swapchain();
+    if (!create_swapchain(w, h)) {
+        uint64_t empty = 0;
+        dev.swap_resize.compare_exchange_strong(empty, ((uint64_t)w << 32) | h,
+                                                std::memory_order_release, std::memory_order_relaxed);
+    }
+    device_wait_idle_locked();
+    VkFence new_done = VK_NULL_HANDLE;
+    VkFenceCreateInfo fi{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
+    fi.flags = VK_FENCE_CREATE_SIGNALED_BIT;
+    if (vkCreateFence(dev.device, &fi, nullptr, &new_done) == VK_SUCCESS) {
+        // (the old fence is left, not destroyed: a set presented ahead may still wait for it, PendingPresent::done, where a later
+        // copy of the set took the same frame slot. A few bytes, and only for a refused submit)
+        f.done = new_done;
+    } else {
+        replay_fatal("present submit failed and recreating frame fence failed");
+    }
+    if (!renew_acquire_semaphore(f)) replay_fatal("present submit failed and recreating acquire semaphore failed");
+}
 }  // namespace
 void present_image(VkImage src, uint32_t sw, uint32_t sh, const int crop[4], VkImageView view) {
     std::lock_guard lk(present_image_mu);
@@ -4914,8 +5010,12 @@ void present_image(VkImage src, uint32_t sw, uint32_t sh, const int crop[4], VkI
     reflex_submit_ends();
     // (NVIDIA Reflex: the frame this present shows; with frame generation the set's game frame, none for a made frame)
     si.pNext = reflex_submit_id(nullptr, reflex_present_frame);
-    res = vkQueueSubmit2(dev.queue, 1, &si, f.done);
+    res = submit_or_retry(si, f.done);
     if (res == VK_ERROR_DEVICE_LOST) device_lost();
+    if (res != VK_SUCCESS) {
+        present_submit_failed(f, log_slot, res, qk);
+        return;
+    }
     if (present_defer_into) {   // (present ahead: the copy is queued; present_commit shows it at its time)
         present_defer_into->used = true;
         present_defer_into->index = index;
@@ -5421,14 +5521,61 @@ bool async_on() {
 void readback_fell_back(int what) {
     (what == 0 ? bh_st.rb_fallback : what == 1 ? bh_st.tex_page_only : what == 2 ? bh_st.tex_exact : bh_st.rb_exact)++;
 }
+#ifdef _WIN32
+/// (timelink) The logical processors of the cores of the fastest kind in the calling thread's processor group: the highest
+/// EfficiencyClass, a hybrid CPU's performance cores; every core on a CPU of one kind (replay_thread_main)
+uint64_t fastest_kind_cpus() {
+    DWORD len = 0;
+    GetLogicalProcessorInformationEx(RelationProcessorCore, nullptr, &len);
+    if (!len) return 0;
+    std::vector<uint8_t> buf(len);
+    if (!GetLogicalProcessorInformationEx(RelationProcessorCore, (SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX*)buf.data(), &len)) return 0;
+    GROUP_AFFINITY ga{};
+    const WORD group = GetThreadGroupAffinity(GetCurrentThread(), &ga) ? ga.Group : 0;
+    uint64_t mask = 0;
+    int best = -1;
+    for (DWORD at = 0; at + sizeof(DWORD) * 2 <= len;) {
+        const auto* e = (const SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX*)(buf.data() + at);
+        if (!e->Size) break;
+        if (e->Relationship == RelationProcessorCore && e->Processor.GroupCount && e->Processor.GroupMask[0].Group == group) {
+            const int cls = e->Processor.EfficiencyClass;
+            const uint64_t m = (uint64_t)e->Processor.GroupMask[0].Mask;
+            if (cls > best) best = cls, mask = m;
+            else if (cls == best) mask |= m;
+        }
+        at += e->Size;
+    }
+    return mask;
+}
+#endif
 void replay_thread_main() {
     SetThreadDescription(GetCurrentThread(), L"mkw_vk replay");
     SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL);
     // (on the core the host keeps free of the game's threads, hos_reserved_cpus: its last physical one)
+    // (timelink) Windows: its ideal processor there, and free to go to the other cores of the fastest kind when another
+    // program's thread takes it: the game's threads are kept off the core, other programs' are not. Kept to the core alone, a
+    // thread at priority 15 (Intel's PresentMon service, which the Intel Graphics Software overlay runs) took its one usable
+    // logical processor for 30-40 ms at a time (Windows had parked the other) and the replay waited, ready to run, until it was
+    // done: 14-37 frames over 40 ms in each 40 s run in Castle Town's market on an i5-13600K with an Arc B580, none with the
+    // thread free to move. RX_VK_RT_STRICT_PIN=1: the reserved core alone, as before (and elsewhere than on Windows)
     if (host->reserved_cpus) {
         if (const uint64_t m = host->reserved_cpus()) {
-            SetThreadAffinityMask(GetCurrentThread(), (DWORD_PTR)m);
-            logf("vk: the replay thread runs on logical processors %#llx, kept from the game's threads", (unsigned long long)m);
+            uint64_t use = m;
+#ifdef _WIN32
+            static const bool strict = env_on("RX_VK_RT_STRICT_PIN");
+            if (!strict) {
+                DWORD_PTR proc = 0, sys = 0;
+                if (!GetProcessAffinityMask(GetCurrentProcess(), &proc, &sys)) proc = 0;
+                use |= fastest_kind_cpus() & (uint64_t)proc;
+            }
+#endif
+            SetThreadAffinityMask(GetCurrentThread(), (DWORD_PTR)use);
+#ifdef _WIN32
+            if (use != m) SetThreadIdealProcessor(GetCurrentThread(), (DWORD)(63 - __builtin_clzll(m)));
+#endif
+            logf("vk: the replay thread runs on logical processors %#llx, kept from the game's threads%s", (unsigned long long)m,
+                 use != m ? " (its ideal processor there; free to go to the other fastest cores when another program takes it)" : "");
+            if (use != m) logf("vk: the replay thread may run on logical processors %#llx", (unsigned long long)use);
         }
     }
     // (timeLink, the render thread) A present that comes while a queue is stopped at a wait for an event the CPU signals is
