@@ -67,7 +67,7 @@
   "The launcher could not update itself: {0}": "啟動器無法自行更新：{0}",
   "not built: its game is missing": "未建置：缺少遊戲",
   "Your default version. {0}.": "你的預設版本。{0}。",
-  "{0} is out on the {1} channel.": "{1}通道已推出 {0}。",
+  "Game update available: {0}": "有可用的遊戲更新：{0}",
   "{0} versions use {1} in {2}.": {
     "other": "{0} 個版本佔用 {2} 中的 {1}。"
   },
@@ -91,6 +91,9 @@
   "Could not reach GitHub: updates were not checked.": "無法連線至 GitHub，未檢查更新。",
   "Could not check for updates: {0}": "無法檢查更新：{0}",
   "Everything is up to date, the launcher too. Checked at {0}.": "一切都是最新版本，包括啟動器。檢查時間：{0}。",
+  "A nightly is available": "有可用的 Nightly",
+  "{0} is untested. It is built as a separate version, and shares your saves.": "{0} 未經測試。它會作為單獨的版本建置，並共用你的存檔。",
+  "Build it…": "建置…",
   "Not found": "找不到",
   "It follows the launcher until you pick one in Settings.": "在你於「設定」中選擇之前，它會跟隨啟動器。",
   "Stable": "穩定版",
@@ -98,7 +101,7 @@
   "Release candidate": "候選版",
   "The next version, to try before it is released.": "下一個版本，可在正式推出前試用。",
   "Nightly": "Nightly",
-  "The newest development build, with every change of the day.": "最新的開發建置，包含當天的所有變更。",
+  "The newest changes, untested.": "最新的變更，未經測試。",
   "Continue": "繼續",
   "Rebuild {0}": "重新建置 {0}",
   "Continue with {0}": "繼續使用 {0}",
@@ -317,6 +320,12 @@
   "{0} {1} {2}": "{2}年{1}{0}日",
   "today": "今天",
   "yesterday": "昨天",
+  "{0} days ago": {
+    "other": "{0} 天前"
+  },
+  "{0} weeks ago": {
+    "other": "{0} 週前"
+  },
   "No saves yet": "還沒有存檔",
   "{0} slots, saved {1}": {
     "other": "{0} 個存檔欄位，儲存於{1}"
@@ -478,6 +487,7 @@
   "Free up space": "釋放空間",
   "Freeing…": "正在釋放…",
   "Check for updates when the launcher starts": "啟動器啟動時檢查更新",
+  "Show on the home when a nightly is available (untested)": "有可用的 Nightly（未經測試）時在主畫面顯示",
   "Stop the build?": "要停止建置嗎？",
   "Keep building": "繼續建置",
   "Stop the build": "停止建置",

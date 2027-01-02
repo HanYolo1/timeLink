@@ -222,6 +222,18 @@ public sealed class SettingsViewModel : ViewModelBase
         }
     }
 
+    /// The home says when a nightly is out (LauncherSettings.ShowNightlies)
+    public bool ShowNightlies
+    {
+        get => s.ShowNightlies;
+        set
+        {
+            s.ShowNightlies = value;
+            Save();
+            Raise();
+        }
+    }
+
     /// What the Desktop and Start menu shortcuts do: open the launcher, or start the game (LauncherSettings.ShortcutsOpenLauncher,
     /// asked first in the build settings)
     public bool ShortcutsOpenLauncher

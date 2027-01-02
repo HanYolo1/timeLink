@@ -178,6 +178,9 @@ static partial class Program
                 && Durations.When(new DateTime(2026, 11, 6, 9, 0, 0), now) == "6 Nov" && Durations.When(new DateTime(2025, 3, 2), now) == "2 Mar 2025",
                 "When a save was made.");
         Require(Durations.Day(new DateTime(2026, 11, 3), now) == "3 Nov" && Durations.Day(now, now) == "today", "The day a build was made.");
+        string Ago(int days) => Durations.Ago(now.AddDays(-days), now);
+        Require(Ago(0) == "today" && Ago(-1) == "today" && Ago(1) == "yesterday" && Ago(2) == "2 days ago" && Ago(13) == "13 days ago"
+                && Ago(14) == "2 weeks ago" && Ago(55) == "7 weeks ago" && Ago(56) == "17 Sep", "How recently a version was published.");
         Require(Durations.Size(41231686042) == "38.4 GB" && Durations.Size(340L << 20) == "340 MB", "Sizes.");
 
         // (the forecast: the reference PC's measured times; half the threads, about 1.8 times as long for the threaded stages)

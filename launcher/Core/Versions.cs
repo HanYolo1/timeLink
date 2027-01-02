@@ -45,6 +45,9 @@ public static class Versions
             ? $"Nightly {m.Groups[1].Value} \u00b7 {m.Groups[2].Value}{m.Groups[3].Value}"
             : version ?? "";
 
+    /// The same without a nightly's commit ("Nightly 2029"), where a channel's newest is shown and its number is enough
+    public static string ShownShort(string? version) => Shown(version).Split(" \u00b7 ")[0];
+
     /// A nightly's place in the nightly order (null: no nightly): nightly-&lt;count&gt;-&lt;commit&gt; by its count, -dirty after the
     /// build of its own commit
     static long[]? NightlyKey(string? v)

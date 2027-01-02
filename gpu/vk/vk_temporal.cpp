@@ -149,7 +149,7 @@ struct Camera {
     float near_z = 0, far_z = 0, fov_y = 0;   // (its projection's, 0 when it is not a plain perspective one)
     uint32_t width = 0, height = 0;
     Texture* depth = nullptr;
-    uint64_t depth_gen = 0;   // (texture_destroy_generation when taken: a depth texture destroyed since is not used)
+    KeptTexture depth_kept;   // (the depth when taken: destroyed or moved since, it is not used)
     uint64_t frame = 0;       // (texture_frame_no when taken)
     VkFormat scene_format = VK_FORMAT_UNDEFINED;
     bool valid = false;
@@ -561,7 +561,7 @@ uint64_t device_address(const BufferRef& r) {
     return base ? base + r.offset : 0;
 }
 
-constexpr uint64_t kPoseBytes = 4 << 20;   // (a pose buffer: 280 bones of 48 bytes are 13 KB a draw, 300 of them)
+constexpr uint64_t kPoseBytes = 4 << 20;   // (a pose buffer: kMaxBones of 48 bytes are 14 KB a draw, 300 of them)
 
 /// The skinned draws into the scene (cam's depth) with a pose of the frame before (the engine's last), drawn into the motion
 /// image over the camera's motion. Each one's pose (bones and origin), as its draw read it (temporal_note_skinned_draw),
@@ -889,7 +889,7 @@ void temporal_note_scene_draw(const Texture* color0, uint32_t width, uint32_t he
     const bool plain = std::isfinite(n) && n > 0.0f && p11 > 0.0f && (!std::isfinite(f) || f > n);
     k.near_z = plain ? n : 0.0f, k.far_z = plain ? (std::isfinite(f) ? f : 1e9f) : 0.0f;
     k.fov_y = plain ? 2.0f * std::atan(1.0f / p11) : 0.0f;
-    k.width = width, k.height = height, k.depth = depth, k.depth_gen = texture_destroy_generation(), k.frame = now;
+    k.width = width, k.height = height, k.depth = depth, k.depth_kept = keep_texture(depth), k.frame = now;
     k.scene_format = color0->format;
     k.valid = true;
 }
@@ -1153,13 +1153,13 @@ void temporal_note_skinned_draw(const SkinnedDraw& k) {
     {
         take();
         std::lock_guard lk(s.mu, std::adopt_lock);
-        // (only the bones its vertices use are taken: a palette holds up to 280, a model uses a few dozen)
+        // (only the bones its vertices use are taken: Link's palette holds 281, most models use a few dozen)
         auto mb = s.model_bones.find(model);
         if (mb == s.model_bones.end()) {
             if (s.model_bones.size() > 4096) s.model_bones.clear();
             mb = s.model_bones.emplace(model, bones_used(k)).first;
         }
-        nbones = (uint32_t)std::min<uint64_t>(mb->second, std::min<uint64_t>(k.bones_size / 48, 280));
+        nbones = (uint32_t)std::min<uint64_t>(mb->second, std::min<uint64_t>(k.bones_size / 48, dlss_actor::kMaxBones));
         if (!nbones) return spent();
     }
     // (its pose as this draw sees it: the origin and bones at the stream's place (ub_read: the submission's memory with the
@@ -1275,7 +1275,7 @@ void fg_inputs(VkCommandBuffer cmd, bool known, Texture* in, VkImageView in_view
     } skins_done{s};
     const uint64_t now = texture_frame_no();
     if (!cam.valid || now - cam.frame > 1 || in->width != cam.width || in->height != cam.height) return;
-    if (cam.depth_gen != texture_destroy_generation() || !temporal_scene_format(cam.scene_format)) return;
+    if (!kept_texture_stands(cam.depth_kept, cam.depth) || !temporal_scene_format(cam.scene_format)) return;
     const uint32_t rw = in->width, rh = in->height;
     if (cam.depth->width != rw || cam.depth->height != rh || !(cam.depth->usage & VK_IMAGE_USAGE_SAMPLED_BIT) ||
         cam.depth->samples != VK_SAMPLE_COUNT_1_BIT || !(cam.depth->aspect & VK_IMAGE_ASPECT_DEPTH_BIT))
@@ -1394,7 +1394,7 @@ bool temporal_upscale(VkCommandBuffer cmd, uint64_t key, bool known, Texture* in
         return fail("unexpected scene colour format");
     const bool psycho = scene_tonemap_on() && ur::takes_psychov35(mode) &&
                         temporal_scene_format(VK_FORMAT_R16G16B16A16_SFLOAT);
-    if (cam.depth_gen != texture_destroy_generation()) return fail("the scene depth may be gone");
+    if (!kept_texture_stands(cam.depth_kept, cam.depth)) return fail("the scene depth may be gone");
     const uint32_t rw = in->width, rh = in->height;
     const uint32_t ow = std::max(1u, out->width >> out_level), oh = std::max(1u, out->height >> out_level);
     if (rw != cam.width || rh != cam.height) return fail("the input is not the scene's size");
