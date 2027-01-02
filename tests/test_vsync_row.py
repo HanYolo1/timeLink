@@ -91,6 +91,7 @@ void logf(const char*, ...) {}
 /* RUNS */
 /* MOST */
 /* CAPPED */
+bool auto_2x = false;   // (vk_framegen.cpp framegen_has_room: the display has room for 2x)
 /* NOW */
 /* FRAMEGEN */
 /* DLSSG */
@@ -186,6 +187,10 @@ int main() {
         return std::fprintf(stderr, "FAIL: 4x without a temporal Upscaler runs at %dx, DLSS-G's swapchain %d\n", framegen_now(),
                             (int)swapchain_dlssg()), 1;
     temporal = true;
+    // (Auto by DLSS FG, on a display with room for 2x: V-Sync Auto as at 2x)
+    auto_2x = true, opts.framegen = 1, asked = true, fgs().most_known = 5, row = 0;
+    if (framegen_now() != 2 || swapchain_framegen() != 2 || !swapchain_dlssg() || choose(all) != F)
+        return std::fprintf(stderr, "FAIL: Auto by DLSS FG runs at %dx\n", framegen_now()), 1;
     std::puts(windows ? "PASS: the present mode for each V-Sync choice (Windows)" : "PASS: the present mode for each V-Sync choice (Linux)");
 }
 """
@@ -245,7 +250,7 @@ def main():
             src = Path(tmp) / "choice.cpp"
             exe = Path(tmp) / ("choice%d%s" % (windows, ".exe" if os.name == "nt" else ""))
             src.write_text(CHOICE.replace("/* CHOICE */", choice).replace("/* RUNS */", runs).replace("/* MOST */", most)
-                           .replace("/* CAPPED */", capped).replace("/* NOW */", now)
+                           .replace("/* CAPPED */", capped).replace("/* NOW */", "int framegen_asked() { return auto_2x && opts.framegen == 1 && dlss_fg_most() > 0 ? 2 : opts.framegen; }\n" + now)
                            .replace("/* FRAMEGEN */", framegen.group(0)).replace("/* DLSSG */", dlssg.group(0)),
                            encoding="utf-8")
             if Path(args.cxx).name.lower() in ("cl", "cl.exe", "clang-cl", "clang-cl.exe"):

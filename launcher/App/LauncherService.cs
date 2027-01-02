@@ -275,6 +275,14 @@ public sealed class LauncherService
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or NotSupportedException) { return null; }
     }
 
+    /// The player's game settings brought to a build just made in a folder that held none of theirs (SettingsCarry.FillMade), now
+    /// and not at its first start: the version it replaces may be deleted before that. A failure is left out, as in CarrySettings
+    public void CarrySettingsToMade(string folder, string? replaced)
+    {
+        try { SettingsCarry.FillMade(folder, replaced, SaveEnv.TimeLinkUser, BuildFolders()); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or NotSupportedException) { }
+    }
+
     /// The settings file a build reads when the launcher starts it: the shared user folder's once there is one (a timeLink that
     /// keeps its settings there made it, timeLink's host/options_path.c), else the build's own. Hookshot's settings are imported
     /// into it

@@ -1,0 +1,104 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:TimeLinkLauncher.ViewModels"
+             xmlns:c="using:TimeLinkLauncher.Controls"
+             x:Class="TimeLinkLauncher.Views.GameSettingsView"
+             x:DataType="vm:GameSettingsViewModel">
+  <UserControl.Resources>
+    <!-- the sliders in the launcher's blue -->
+    <StaticResource x:Key="SliderTrackValueFill" ResourceKey="Brand"/>
+    <StaticResource x:Key="SliderTrackValueFillPointerOver" ResourceKey="Brand"/>
+    <StaticResource x:Key="SliderTrackValueFillPressed" ResourceKey="Brand"/>
+    <StaticResource x:Key="SliderThumbBackground" ResourceKey="Brand"/>
+    <StaticResource x:Key="SliderThumbBackgroundPointerOver" ResourceKey="BrandHover"/>
+    <StaticResource x:Key="SliderThumbBackgroundPressed" ResourceKey="BrandHover"/>
+  </UserControl.Resources>
+  <UserControl.Styles>
+    <!-- while the game runs: the rows dimmed, in their own colours -->
+    <Style Selector="ItemsControl.rows:disabled">
+      <Setter Property="Opacity" Value="0.5"/>
+    </Style>
+    <Style Selector="ComboBox:disabled /template/ Border#Background">
+      <Setter Property="Background" Value="{StaticResource QuietFill}"/>
+      <Setter Property="BorderBrush" Value="{StaticResource QuietLine}"/>
+    </Style>
+    <Style Selector="ToggleButton.switch:disabled">
+      <Setter Property="Opacity" Value="1"/>
+    </Style>
+  </UserControl.Styles>
+  <DockPanel>
+    <Grid DockPanel.Dock="Bottom" ColumnDefinitions="*,Auto" ColumnSpacing="20" Margin="0,14,0,0">
+      <TextBlock Classes="faint" VerticalAlignment="Center" TextWrapping="Wrap"
+                 Text="{c:T 'Saved as you change them, for the game\'s next start. Button and key bindings and the graphics card are in the game\'s own menu (F1).'}"/>
+      <Button Grid.Column="1" Classes="primary" Content="{c:T 'Done'}" Command="{Binding DoneCommand}"/>
+    </Grid>
+    <Grid DockPanel.Dock="Top" ColumnDefinitions="*,Auto">
+      <TextBlock Classes="heading" Text="{c:T 'Game settings'}"/>
+      <ComboBox Grid.Column="1" Classes="dd" ItemsSource="{Binding Targets}" SelectedItem="{Binding Target}" IsVisible="{Binding SeveralTargets}"
+                Width="260" VerticalAlignment="Center" AutomationProperties.Name="{c:T 'Which version?'}">
+        <ComboBox.ItemTemplate>
+          <DataTemplate x:DataType="vm:GameSettingsTarget"><TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis"/></DataTemplate>
+        </ComboBox.ItemTemplate>
+      </ComboBox>
+    </Grid>
+    <Border DockPanel.Dock="Top" Classes="warnbox" IsVisible="{Binding HasNotice}" Margin="0,12,0,0">
+      <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
+        <c:Icon Kind="alert" Foreground="{StaticResource Warn}" VerticalAlignment="Top"/>
+        <TextBlock Grid.Column="1" Text="{Binding Notice}" TextWrapping="Wrap"/>
+      </Grid>
+    </Border>
+    <ItemsControl DockPanel.Dock="Top" ItemsSource="{Binding Tabs}" IsVisible="{Binding ShowRows}" Margin="0,14,0,10">
+      <ItemsControl.ItemsPanel>
+        <ItemsPanelTemplate><UniformGrid Columns="4" ColumnSpacing="8"/></ItemsPanelTemplate>
+      </ItemsControl.ItemsPanel>
+      <ItemsControl.ItemTemplate>
+        <DataTemplate x:DataType="vm:GameSettingsTabItem">
+          <RadioButton Classes="seg" GroupName="gametab" IsChecked="{Binding IsPicked}">
+            <TextBlock Text="{Binding Name}" FontWeight="SemiBold"/>
+          </RadioButton>
+        </DataTemplate>
+      </ItemsControl.ItemTemplate>
+    </ItemsControl>
+    <ScrollViewer Name="Body" VerticalScrollBarVisibility="Auto" Margin="-8,0" Padding="8,0,8,4" IsVisible="{Binding ShowRows}">
+      <ItemsControl Classes="rows" ItemsSource="{Binding Sections}" IsEnabled="{Binding CanChange}">
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="vm:GameSettingsSection">
+            <StackPanel IsVisible="{Binding IsShown}" Margin="0,0,0,14">
+              <TextBlock Text="{Binding Title}" FontWeight="SemiBold" Foreground="{StaticResource InkSoft}" Margin="0,8,0,8" IsVisible="{Binding HasTitle}"/>
+              <Border Classes="card">
+                <ItemsControl ItemsSource="{Binding Rows}">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:GameSettingViewModel">
+                      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="24" Margin="16,11" IsVisible="{Binding IsShown}">
+                        <StackPanel Spacing="2" VerticalAlignment="Center">
+                          <TextBlock Text="{Binding Name}" FontWeight="SemiBold"/>
+                          <TextBlock Classes="faint" Text="{Binding Help}" TextWrapping="Wrap"/>
+                        </StackPanel>
+                        <Panel Grid.Column="1" Width="240" VerticalAlignment="Center">
+                          <ToggleButton Classes="switch" IsChecked="{Binding On}" IsVisible="{Binding IsSwitch}" HorizontalAlignment="Right"
+                                        AutomationProperties.Name="{Binding Name}"/>
+                          <ComboBox Classes="dd" ItemsSource="{Binding Choices}" SelectedItem="{Binding Picked}" IsVisible="{Binding IsList}"
+                                    Width="240" AutomationProperties.Name="{Binding Name}">
+                            <ComboBox.ItemTemplate>
+                              <DataTemplate x:DataType="vm:GameChoiceItem"><TextBlock Text="{Binding Text}" TextTrimming="CharacterEllipsis"/></DataTemplate>
+                            </ComboBox.ItemTemplate>
+                          </ComboBox>
+                          <Grid ColumnDefinitions="*,64" ColumnSpacing="10" IsVisible="{Binding IsNumber}">
+                            <Slider Minimum="{Binding Min}" Maximum="{Binding Max}" Value="{Binding Number}" SmallChange="{Binding Step}"
+                                    LargeChange="{Binding Step}" TickFrequency="{Binding Step}" IsSnapToTickEnabled="True"
+                                    AutomationProperties.Name="{Binding Name}"/>
+                            <TextBlock Grid.Column="1" Classes="tnum" Text="{Binding NumberText}" TextAlignment="Right" VerticalAlignment="Center"/>
+                          </Grid>
+                        </Panel>
+                      </Grid>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </Border>
+            </StackPanel>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+    </ScrollViewer>
+  </DockPanel>
+</UserControl>

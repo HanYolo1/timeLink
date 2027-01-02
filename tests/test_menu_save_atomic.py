@@ -84,6 +84,7 @@ const char* ini_key(const Row& r) {
 int saved_value(int* v) { return *v; }
 int custom_index() { return 1; }
 bool env_holds(const int*) { return false; }
+bool env_on(const char*) { return false; }   // (compat/timeLink_env.h: save, TIMELINK_PREPARE_ONLY unset here)
 Out player_custom_output{0, 0};
 Out output_at(int) { return {1280, 800}; }
 int aspect_started = 0, ultrawide_read = 1;
@@ -366,6 +367,7 @@ const char* ini_key(const Row& r) {
 int saved_value(int* v) { return *v; }
 int custom_index() { return 1; }
 bool env_holds(const int*) { return false; }
+bool env_on(const char*) { return false; }   // (compat/timeLink_env.h: save, TIMELINK_PREPARE_ONLY unset here)
 Out player_custom_output{0, 0};
 Out output_at(int) { return {1280, 800}; }
 int aspect_started = 0, ultrawide_read = 1;

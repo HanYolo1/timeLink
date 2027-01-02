@@ -88,6 +88,7 @@ int64_t now_ns() { return 1000000; }
 // (compat/timeLink_env.h's reading of a switch's value: RX_VK_FG_GAME_CLOCK, read by framegen_record, is unset here)
 bool env_value_off(const char* v) { return v && v[0] == '0'; }
 int display_refresh_mhz() { return 60000; }
+int framegen_now() { return opts.framegen; }   // (vk_framegen.cpp: the row's, a fixed multiplier here)
 int auto_slots(int64_t, int64_t, int64_t, int64_t&, float*, int64_t*, int) { return 0; }
 void display_main() { std::abort(); } // Never started: isolated recorder sets thread_started.
 void full_barrier(VkCommandBuffer) {}
