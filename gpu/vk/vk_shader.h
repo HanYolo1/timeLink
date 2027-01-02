@@ -12,6 +12,7 @@
 #include "shader_recompiler/runtime_info.h"
 #include "shader_recompiler/shader_info.h"
 
+#include "draw_shape.h"
 #include "vk_internal.h"
 #include "vk_state.h"
 
@@ -27,6 +28,9 @@ struct Stage {
     // program cache (vk_progcache.cpp), which every translated program passes. Not in vk_shader.cpp, whose bytes are part of
     // the translator's stamp: a change there translates every player's programs again
     mutable uint32_t phis = 0;
+    // (timelink) on the fragment stage of a program of two stages, where its draws land and what they read at their own pixels
+    // (draw_shape.h), noted with phis above; none: not a form it knows
+    mutable std::shared_ptr<const draw_shape::Shape> shape;
     // (timelink) where its SPIR-V is in timeLink_programs.bin, and how many words (0: compressed or translated in this run, so
     // its module stays): once its program's noted pipelines are built its module can be let go, and made again from the file if
     // play ever builds a new pipeline state for the program (program_cache_drop_loaded)
