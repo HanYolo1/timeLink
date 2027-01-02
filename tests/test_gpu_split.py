@@ -3,7 +3,8 @@
 "GPU time a frame" left the time between recordings unsaid, so a game under 60 fps at 12-15 ms of it could not be explained from a
 log. The split is run over made-up times (tests/gpu_split_test.cpp), and the source is read for what it needs: frame generation's
 recording marked as its own and every slot's mark cleared when it is used again, each timestamp pair read only once it was written,
-and NVML loaded from System32 alone and asked off the replay's thread."""
+NVML and Windows' counters loaded from
+System32 alone and asked off the replay's thread. tests/gpu_programs_test.cpp: whose work the GPU does (gpu/vk/gpu_programs.h)."""
 import os
 import subprocess
 import tempfile
@@ -30,13 +31,15 @@ def main():
     state = (ROOT / "gpu/vk/vk_gpu_state.cpp").read_text(encoding="utf-8")
     need('LoadLibraryExA("nvml.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32)' in state, "nvml.dll is not taken from System32 alone")
     need("jobs_push([] {" in state and "RX_VK_GPU_STATE" in state, "NVML is asked on the replay's thread, or cannot be turned off")
+    need('LoadLibraryExA("pdh.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32)' in state, "pdh.dll is not taken from System32 alone")
     with tempfile.TemporaryDirectory() as tmp:
-        exe = os.path.join(tmp, "gpu_split_test")
-        subprocess.run([os.environ.get("CXX", "c++"), "-std=c++17", "-Wall", "-Wextra", "-Werror",
-                        str(ROOT / "tests/gpu_split_test.cpp"), "-o", exe], check=True)
-        run = subprocess.run([exe], capture_output=True, text=True)
-        print(run.stdout.strip())
-        need(run.returncode == 0, "the GPU's time is told apart wrongly")
+        for name in ("gpu_split_test", "gpu_programs_test"):
+            exe = os.path.join(tmp, name)
+            subprocess.run([os.environ.get("CXX", "c++"), "-std=c++17", "-Wall", "-Wextra", "-Werror",
+                            str(ROOT / ("tests/" + name + ".cpp")), "-o", exe], check=True)
+            run = subprocess.run([exe], capture_output=True, text=True)
+            print(run.stdout.strip())
+            need(run.returncode == 0, "the GPU's time or work is told apart wrongly (" + name + ")")
     print("PASS: the GPU's time told apart, and the card's state asked safely")
 
 
