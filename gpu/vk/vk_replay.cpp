@@ -2279,12 +2279,13 @@ void bench_frame(int64_t presents) {
     logf("%s", line);
 }
 
-/// A slow submit (over 15 ms): what took its time, logged (60 of them). The stalls in it are exact (PROF, PROF_EXACT); the
+/// A slow submit (over 15 ms): what took its time, logged (80 of them, then one every 2 s at most). The stalls in it are exact (PROF, PROF_EXACT); the
 /// per-draw phases' cheap part is sampled, one draw in eight (PROF_HOT): an estimate, exact with RX_VK_PROF_ALL=1
 struct SlowWatch {
     std::chrono::steady_clock::time_point t0 = std::chrono::steady_clock::now();
     int64_t prof0[PROF_COUNT];
     int64_t ms0[4];   // (timeLink: memory sync's parts and the lock wait, at the start)
+    const int64_t make0 = memory_make_ns.load(std::memory_order_relaxed), turn0 = submit_turn_ns.load(std::memory_order_relaxed);
     const char* what;
     explicit SlowWatch(const char* w) : what(w) {
         std::memcpy(prof0, prof_ns, sizeof prof0);
@@ -2294,8 +2295,12 @@ struct SlowWatch {
     ~SlowWatch() {
         const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
         static int logged;
-        if (ms < 15.0 || logged >= 80 || presents_now < 600) return;   // (after the first load)
-        logged++;
+        if (ms < 15.0 || presents_now < 600) return;   // (after the first load)
+        // (timeLink: 80 were used up 18 minutes into an hour's play, and the later freezes went unexplained)
+        static std::chrono::steady_clock::time_point last;
+        const auto now = std::chrono::steady_clock::now();
+        if (logged >= 80 && now - last < std::chrono::seconds(2)) return;
+        logged++, last = now;
         static const char* names[PROF_COUNT] = {"submit", "present", "draw", "descriptors", "texture lookups",
                                                 "uploads", "pipelines", "programs", "commands", "dispatch",
                                                 "memory sync", "queue submit", "slot wait"};
@@ -2304,6 +2309,12 @@ struct SlowWatch {
         for (int i = 2; i < PROF_COUNT; i++) {
             const double d = (prof_ns[i] - prof0[i]) / 1e6;
             if (d >= 1.0) k += snprintf(line + k, sizeof line - k, " %s %.1f", names[i], d);
+        }
+        {   // (timeLink: images and buffers made with their memory, and the wait for a present to let go of the queue)
+            const double make = (memory_make_ns.load(std::memory_order_relaxed) - make0) / 1e6,
+                         turn = (submit_turn_ns.load(std::memory_order_relaxed) - turn0) / 1e6;
+            if (make >= 1.0) k += snprintf(line + k, sizeof line - k, " [memory made: %.1f]", make);
+            if (turn >= 1.0) k += snprintf(line + k, sizeof line - k, " [the queue's lock: %.1f]", turn);
         }
         {   // (timeLink: which part of "memory sync" it was: the pools' refresh [and its lock waits], the capture, the written pages collected.
             // Counted across threads, so a part another thread spent meanwhile shows too)
