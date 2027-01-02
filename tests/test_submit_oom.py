@@ -308,7 +308,8 @@ static void present_thread_drain() {
         drain_saw_unlocked = false;
     }
 }
-static bool create_swapchain(uint32_t, uint32_t) { creates++; return create_swap_ok; }
+static bool old_passed = false;   // (a swapchain made with the old one, its image held, still there)
+static bool create_swapchain(uint32_t, uint32_t) { creates++; old_passed = !retires; return create_swap_ok; }
 static void retire_swapchain() { retires++; }
 static void device_wait_idle_locked() { idles++; }
 static VkResult vkCreateFence(VkDevice, const VkFenceCreateInfo* ci, const void*, VkFence* out) {
@@ -351,7 +352,7 @@ int main() {
         present_submit_failed(f, 1, VK_ERROR_OUT_OF_DEVICE_MEMORY, qk);
         expect(qk.owns_lock(), "returns with dev.present_mu locked");
         expect(drains == 1 && drain_saw_unlocked, "drains presenter thread with dev.present_mu unlocked");
-        expect(creates == 1 && retires == 0 && idles == 1, "recreates swapchain and waits idle");
+        expect(creates == 1 && retires == 1 && !old_passed && idles == 1, "lets the old swapchain go, then makes one, and waits idle");
         expect(!log_slots[1].used, "clears framelog used flag");
         expect(fences_created == 1 && fences_signaled == 1 && fences_destroyed == 1 && last_destroyed_fence == 10 && f.done != 10,
                "replaces f.done with a new signalled fence");
@@ -365,7 +366,7 @@ int main() {
         Frame f{30, 40};
         std::unique_lock qk(dev.present_mu);
         present_submit_failed(f, 0, VK_ERROR_OUT_OF_DEVICE_MEMORY, qk);
-        expect(retires == 1 && idles == 1, "retires old swapchain when create_swapchain fails");
+        expect(retires == 1 && idles == 1, "lets the old swapchain go once when create_swapchain fails");
         expect(dev.swap_resize.load() == (((uint64_t)1280 << 32) | 720), "queues swap_resize retry on create_swapchain failure");
         expect(fences_signaled == 1 && f.done != 30 && f.acquired != 40, "still recovers fence and acquire semaphore");
     }
@@ -381,6 +382,11 @@ int main() {
             threw = true;
         }
         expect(threw, "calls replay_fatal instead of leaving unsignalled fence to deadlock");
+    }
+    {   // (slots that acquire with a fence: no semaphore to make)
+        reset_state();
+        struct { VkFence done; } f{70};
+        expect(renew_acquire_semaphore(f) && !sems_created && !sems_destroyed, "a slot without an acquire semaphore is left alone");
     }
     if (failures) return 1;
     std::printf("present_submit_failed: ok\n");
@@ -458,7 +464,8 @@ def main():
         failed |= compile_and_run(a.cxx, submit, temp, "submit",
                                   [(["on"], env_clear), (["off"], {**env_clear, "RX_VK_SUBMIT_RETRY": "0"}), (["refuse"], {"RX_VK_TEST_SUBMIT_REFUSE": "1"})],
                                   includes=[VK])
-        pfail = PRESENT_FAIL.replace("/* PRESENT_SUBMIT_FAILED */", block(replay, "void present_submit_failed("))
+        pfail = PRESENT_FAIL.replace("/* PRESENT_SUBMIT_FAILED */", block(replay, "template <class F>\nbool renew_acquire_semaphore(") + "\n" +
+                                   block(replay, "void present_submit_failed("))
         failed |= compile_and_run(a.cxx, pfail, temp, "present_fail", [([], {})])
     for problem in check_source():
         print("FAIL:", problem)
