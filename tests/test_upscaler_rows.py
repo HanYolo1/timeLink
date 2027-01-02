@@ -84,9 +84,13 @@ def main():
     # the help: a row's own, then a line for the value chosen (Row::hint). The Upscaler's says why DLSS is not offered, and
     # DLSS's values ask for more Sharpness (it looks softer than the game's own)
     upscaler = function(menu, "const char* hn_upscaler(int v, int variant) {")
+    # (DLSS's reasons are dlss_why_text's, which Frame generation by says too: hn_upscaler names them through it)
+    if "dlss_why_text(d)" not in upscaler:
+        raise SystemExit("hn_upscaler: the help no longer says why DLSS is not offered (dlss_why_text)")
+    reasons = function(menu, "const char* dlss_why_text(int why) {") + upscaler
     for why in ("not in this build", "RX_VK_DLSS=0", "NVIDIA RTX GPU", "newer NVIDIA driver", "runtime was not found",
                 "(int)dlss_why()", "RX_VK_FSR4=0", "AMD's files were not found", "no FSR 4 for this GPU", "(int)fsr4_why()"):
-        if why not in upscaler:
+        if why not in reasons:
             raise SystemExit("hn_upscaler: the help no longer says why DLSS or FSR is not offered (%s)" % why)
     if upscaler.count("Sharpness to") < 2:
         raise SystemExit("hn_upscaler: NVIDIA DLSS and DLAA do not say to set Sharpness to around 80%")
@@ -167,13 +171,14 @@ def main():
     if "temporal_off() && stretch(" not in upscale:
         raise SystemExit("temporal_upscale: the Upscaler's Off does not stretch in place of the game's network")
     stretch = function(temporal, "bool stretch(")
-    for need in ("s.linear, in_view", "s.out_layout", "c.valid", "in->width != c.width", "VK_FORMAT_B10G11R11_UFLOAT_PACK32"):
+    for need in ("s.linear, in_view", "s.out_layout", "c.valid", "in->width != c.width",
+                 "!temporal_colour_pair(in->format, out->format)", "rgba ? s.stretch_rgba : s.out"):
         if need not in stretch:
             raise SystemExit("stretch: %s is missing (Off's linear stretch of the scene only, into the picture)" % need)
     if "!temporal_wanted() && !temporal_off()" not in function(temporal, "void temporal_note_scene_draw("):
         raise SystemExit("temporal_note_scene_draw: no scene camera with Off, so the fixed shares' networks are never stretched")
     draw = (ROOT / "gpu" / "vk" / "vk_draw.cpp").read_text(encoding="utf-8")
-    if "(!temporal_wanted() && !temporal_off())" not in function(draw, "bool temporal_stand_in("):
+    if "(!temporal_wanted() && !temporal_off() && !temporal_fg_inputs())" not in function(draw, "bool temporal_stand_in("):
         raise SystemExit("temporal_stand_in: the game's network runs with Off")
     if "(temporal_wanted() || temporal_off() || fsr3_inputs::wanted()) && temporal_rejected_network(" not in function(draw, "bool upscale_stub("):
         raise SystemExit("upscale_stub: a network that did not translate is not stretched with Off, or not offered to FSR 3.1")

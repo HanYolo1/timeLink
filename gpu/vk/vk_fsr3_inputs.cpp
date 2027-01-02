@@ -20,9 +20,12 @@
 
 #include "dlss_math.h"
 #include "temporal_jitter.h"
+#include "upscaler_rows.h"
 #include "vk_draw.h"   // (descriptors_disturbed)
 #include "vk_fsr3.h"
 #include "vk_fsr3fi.h"
+#include "vk_menu.h"
+#include "vk_temporal.h"   // (temporal_camera_cut)
 #include "vk_texture.h"
 
 #include "shaders/fsr3_prep_comp_spv.h"
@@ -50,7 +53,7 @@ struct Camera {
     float jitter[2]{};        // (the projection's offset of the picture's centre, in clip space: nx2/oot_jitter.py)
     uint32_t width = 0, height = 0;
     Texture* depth = nullptr;
-    uint64_t depth_gen = 0;   // (texture_destroy_generation when taken: a depth texture destroyed since is not used)
+    KeptTexture depth_kept;   // (the depth when taken: destroyed or moved since, it is not used)
     uint64_t frame = 0;       // (texture_frame_no when taken)
     bool valid = false;
 };
@@ -69,6 +72,8 @@ struct State {
     float last_vp[16]{};      // (the frame before's view-projection, and its jitter)
     float last_jitter[2]{};
     uint64_t last_frame = 0;  // (the frame prepare last ran, 0: none)
+    VkFormat last_format = VK_FORMAT_UNDEFINED;
+    bool last_psycho = false;
     std::chrono::steady_clock::time_point last_time{};
     Frame frame;              // (the last one prepared: take())
     bool have_frame = false;
@@ -78,6 +83,8 @@ struct State {
     const char* reason = nullptr;
     int reason_repeats = 0;
     bool told = false;
+    bool told_chain = false;  // (take_motion's line, once)
+    std::atomic<uint64_t> taken{0};   // (take_motion's copies, for frame interpolation's log: motions_taken)
 };
 State& st() {
     static State s;
@@ -119,7 +126,8 @@ bool make_image(VkCommandBuffer cmd, Image& im, VkFormat format, uint32_t w, uin
     VkImageCreateInfo ic{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
     ic.imageType = VK_IMAGE_TYPE_2D, ic.format = format, ic.extent = {w, h, 1}, ic.mipLevels = 1, ic.arrayLayers = 1;
     ic.samples = VK_SAMPLE_COUNT_1_BIT, ic.tiling = VK_IMAGE_TILING_OPTIMAL;
-    ic.usage = VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
+    // (TRANSFER_DST: the chain's motion copied over this one's, take_motion)
+    ic.usage = VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
     if (!create_image(ic, im.image, im.memory)) return im = {}, false;
     VkImageViewCreateInfo vc{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
     vc.image = im.image, vc.viewType = VK_IMAGE_VIEW_TYPE_2D, vc.format = format;
@@ -213,10 +221,21 @@ VkImageView depth_view(Texture* t) {
 
 bool wanted() { return fsr3_wanted() || fsr3fi::frames_wanted() != 0; }
 
+bool scene_format(VkFormat format) {
+    if (format == VK_FORMAT_B10G11R11_UFLOAT_PACK32) return true;
+    static const bool enabled = upscaler_rows::psychov35_compatibility(env_switch("RX_VK_PSYCHOV35_DLSS"));
+    // (frame interpolation at any multiplier and at Auto: frames_wanted says whether Frame generation is on and asks for it)
+    return enabled && format == VK_FORMAT_R16G16B16A16_SFLOAT && scene_tonemap_on() && fsr3fi::frames_wanted() != 0;
+}
+
+bool colour_pair(VkFormat input, VkFormat output) {
+    return input == output && scene_format(input);
+}
+
 void note_scene_draw(const Texture* color0, uint32_t width, uint32_t height, Texture* depth, uint64_t camera,
                      uint64_t camera_size) {
     if (!color0 || !depth || !camera || camera_size < 0x230 || width < 640 || height < 360) return;
-    if (color0->format != VK_FORMAT_B10G11R11_UFLOAT_PACK32 || !wanted()) return;
+    if (!scene_format(color0->format) || !wanted()) return;
     State& s = st();
     std::lock_guard lk(s.mu);
     const uint64_t now = texture_frame_no();
@@ -233,7 +252,7 @@ void note_scene_draw(const Texture* color0, uint32_t width, uint32_t height, Tex
     std::memcpy(k.projection, c + 0x70 / 4, sizeof k.projection);
     // (the offset sead's projection gave the frustum, in its third column: 2 * offset, which moves the picture by -that)
     k.jitter[0] = -c[0x78 / 4], k.jitter[1] = -c[0x88 / 4];
-    k.width = width, k.height = height, k.depth = depth, k.depth_gen = texture_destroy_generation(), k.frame = now;
+    k.width = width, k.height = height, k.depth = depth, k.depth_kept = keep_texture(depth), k.frame = now;
     k.valid = true;
 }
 
@@ -251,9 +270,10 @@ bool prepare(VkCommandBuffer cmd, Texture* in, VkImageView in_view, Frame& out) 
     const Camera cam = s.cam;
     s.cam.valid = false;   // (each frame's own camera)
     if (!in || !in_view) return fail("no input view");
+    if (!scene_format(in->format)) return fail("unexpected scene colour format");
     const uint64_t now = texture_frame_no();
     if (!cam.valid || now - cam.frame > 1) return fail("no scene camera this frame");
-    if (cam.depth_gen != texture_destroy_generation()) return fail("the scene depth may be gone");
+    if (!kept_texture_stands(cam.depth_kept, cam.depth)) return fail("the scene depth may be gone");
     const uint32_t rw = in->width, rh = in->height;
     if (rw != cam.width || rh != cam.height) return fail("the input is not the scene's size");
     if (cam.depth->width != rw || cam.depth->height != rh || !(cam.depth->usage & VK_IMAGE_USAGE_SAMPLED_BIT) ||
@@ -275,7 +295,9 @@ bool prepare(VkCommandBuffer cmd, Texture* in, VkImageView in_view, Frame& out) 
         !make_image(cmd, s.motion, VK_FORMAT_R16G16_SFLOAT, rw, rh))
         return fail("its images were not made");
 
-    bool reset = !s.last_frame || now - s.last_frame > 2 || s.frame.width != rw || s.frame.height != rh;
+    const bool psycho = scene_tonemap_on();
+    bool reset = !s.last_frame || now - s.last_frame > 2 || s.frame.width != rw || s.frame.height != rh ||
+                 s.last_format != in->format || s.last_psycho != psycho;
     struct {
         float reproject[16];
         float jitter[2];
@@ -288,7 +310,9 @@ bool prepare(VkCommandBuffer cmd, Texture* in, VkImageView in_view, Frame& out) 
     float previous[16];
     std::memcpy(previous, s.last_vp, sizeof previous);
     dlss_math::unjitter(previous, s.last_jitter);
-    const bool motion = !reset && dlss_math::reprojection(cam.current, previous, pc.reproject);
+    // (nor across a camera cut: the chain's test, so frame interpolation starts again with every other user of the motion)
+    const bool motion = !reset && dlss_math::reprojection(cam.current, previous, pc.reproject) &&
+                        !temporal_camera_cut(pc.reproject, projection);
     if (!motion) reset = true;   // (without a valid reprojection, prior history has no mapping to this camera)
     pc.jitter[0] = cam.jitter[0], pc.jitter[1] = cam.jitter[1];
     pc.size[0] = (int32_t)rw, pc.size[1] = (int32_t)rh;
@@ -328,6 +352,7 @@ bool prepare(VkCommandBuffer cmd, Texture* in, VkImageView in_view, Frame& out) 
     s.frame = f, s.have_frame = true;
     s.last_time = t;
     s.last_frame = now;
+    s.last_format = in->format, s.last_psycho = psycho;
     std::memcpy(s.last_vp, cam.current, sizeof s.last_vp);
     s.last_jitter[0] = cam.jitter[0], s.last_jitter[1] = cam.jitter[1];
     if (s.reason) logf("vk: fsr3 inputs: made again (frame %llu)", (unsigned long long)now);
@@ -352,6 +377,41 @@ bool take(Frame& out) {
     if (have) out = s.frame;
     return have;
 }
+
+bool take_motion(VkCommandBuffer cmd, VkImage motion, uint32_t width, uint32_t height) {
+    State& s = st();
+    std::lock_guard lk(s.mu);
+    // (this frame's inputs, made at this dispatch, at the chain's size, with a frame before: the chain's then has one too)
+    if (!motion || !s.have_frame || s.frame.frame != texture_frame_no() || s.frame.reset || s.frame.width != width ||
+        s.frame.height != height || !s.motion.image)
+        return false;
+    const auto barrier = [cmd](VkPipelineStageFlags2 src, VkAccessFlags2 src_access, VkPipelineStageFlags2 dst,
+                               VkAccessFlags2 dst_access) {
+        VkMemoryBarrier2 b{VK_STRUCTURE_TYPE_MEMORY_BARRIER_2};
+        b.srcStageMask = src, b.srcAccessMask = src_access, b.dstStageMask = dst, b.dstAccessMask = dst_access;
+        VkDependencyInfo di{VK_STRUCTURE_TYPE_DEPENDENCY_INFO};
+        di.memoryBarrierCount = 1, di.pMemoryBarriers = &b;
+        vkCmdPipelineBarrier2(cmd, &di);
+    };
+    // (the chain's motion written by its prep pass and its actor draws; this one's by fsr3_prep.comp)
+    barrier(VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+            VK_ACCESS_2_SHADER_WRITE_BIT | VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT, VK_PIPELINE_STAGE_2_TRANSFER_BIT,
+            VK_ACCESS_2_TRANSFER_READ_BIT | VK_ACCESS_2_TRANSFER_WRITE_BIT);
+    const VkImageCopy c{{VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}, {0, 0, 0}, {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}, {0, 0, 0},
+                        {width, height, 1}};
+    vkCmdCopyImage(cmd, motion, VK_IMAGE_LAYOUT_GENERAL, s.motion.image, VK_IMAGE_LAYOUT_GENERAL, 1, &c);
+    barrier(VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
+            VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_TRANSFER_READ_BIT);
+    s.taken.fetch_add(1, std::memory_order_relaxed);
+    if (!s.told_chain) {
+        s.told_chain = true;
+        logf("vk: fsr3 inputs: the temporal chain's motion (the skinned draws' own in it) in place of the camera's alone, "
+             "%ux%u (frame %llu)", width, height, (unsigned long long)s.frame.frame);
+    }
+    return true;
+}
+
+uint64_t motions_taken() { return st().taken.load(std::memory_order_relaxed); }
 
 void upscaled(uint32_t rw, uint32_t rh, uint32_t dw, uint32_t dh) {
     State& s = st();

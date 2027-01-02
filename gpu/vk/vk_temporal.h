@@ -22,10 +22,15 @@ int temporal_mode();
 /// RX_VK_DLSS=1 / 2 or RX_VK_FSR4=1 / 2 set for this run, and that engine runs here: over the row, its FSR 3.1 too
 /// (vk_fsr3.cpp fsr3_wanted). Where it cannot run, a saved FSR 3.1 stays
 bool temporal_env_chosen();
-// Opt-in: RGBA16F is a scene only under Native PsychoV35 with DLSS/DLAA or FSR 4 (upscaler_rows.h takes_psychov35).
+// RGBA16F is a scene only under Native PsychoV35 with a supported engine; RX_VK_PSYCHOV35_DLSS=0 opts out.
 bool temporal_scene_format(VkFormat format);
 bool temporal_colour_pair(VkFormat input, VkFormat output);
 bool temporal_wanted();       // (temporal_mode() != GAME)
+/// (timelink) No engine (temporal_mode() is GAME: the game's own upscaler or the Upscaler's Off) and AMD FSR 3.1's frame
+/// interpolation asked for (vk_fsr3fi.h frames_wanted): the chain still takes the scene's camera and skinned draws, and makes
+/// the motion at the gameplay upscale's dispatch for that interpolation (actor motion in it), leaving the picture to the
+/// network. Its inputs are then as good as with an engine drawing
+bool temporal_fg_inputs();
 /// The Upscaler row's Off (upscaler_rows.h OFF) with no engine running over it for this run (temporal_mode() is GAME): no
 /// upscaler at all. temporal_upscale then leaves the game's network out too and stretches its input to its output with a plain
 /// linear filter
@@ -72,7 +77,31 @@ bool temporal_upscale(VkCommandBuffer cmd, uint64_t key, bool known, Texture* in
 /// engine's own state, the chain's images and deferred frees are let go, so their video memory comes back. Nothing to do
 /// costs one atomic load
 void temporal_idle();
+/// (timelink, smoothness) RX_VK_DLSS_PREWARM (on by default; 0: off): DLSS's feature made before the game's first 3D frame. Its creation (NGX's
+/// CreateFeature, 70-120 ms of the replay thread in play, 33-50 ms headless) and the chain's first evaluate and pipelines were
+/// all in the first gameplay frame after a load. temporal_prewarm makes them in a light frame (the title, the file select, a
+/// loading screen: fewer than 200 draws) once NGX has started, for the size the game presents at
+/// (temporal_note_present) and the Upscaler row's DLSS or DLAA, with one evaluate (reset) on the chain's cleared images.
+/// The first gameplay frame then finds it made. A key that misses is made again there, as before, and logged with its why.
+/// Also (vk_dlss.cpp prepare): DLSS at a full-size frame takes the scaled mode that holds it, not a DLAA-mode feature
+bool temporal_prewarm_on();
+/// At each recording's start on the replay thread (cmd: its first command buffer). With RX_VK_DLSS_PREWARM=0 it only asks
+/// the upscalers at the first one in a run with no window (HOS_HEADLESS: no start-up screen asks them, and NGX's ~450 ms start
+/// fell into the first gameplay frame of every test run; RX_VK_PROBE_HEADLESS=0: not asked)
+void temporal_prewarm(VkCommandBuffer cmd);
+/// The draws of the last frame (vk_replay.cpp status_tick) and the size of the picture the game presented (do_present)
+void temporal_note_frame(int64_t draws);
+void temporal_note_present(uint32_t width, uint32_t height);
+/// (timelink) The game asked for its gameplay upscale (temporal_upscale) in this frame or the two before: it draws a 3D
+/// scene now, whether or not an engine then drew it (failed, refused, not this frame). Not in its own menus, movies and
+/// loading screens. Without the lock (an atomic frame number)
+bool temporal_scene_now();
 void temporal_reset_failure();
+/// (timelink) A camera cut between the frame before and this one (dlss_math::camera_cut on this frame's reprojection and
+/// projection): every user of the motion then makes none and starts its history again, with this one test: the chain
+/// (temporal_upscale, so DLSS, DLAA, FSR 4, FSR 3.1 and DLSS Frame Generation through f.reset), fg_inputs, and FSR 3.1's frame interpolation's own inputs
+/// (vk_fsr3_inputs.cpp prepare). RX_VK_DLSS_CUT=0: never. Logged once a frame, the first 20 and then every 100th
+bool temporal_camera_cut(const float reproject[16], const float projection[16]);
 
 /// For the renderer's status line (vk_replay.cpp status_tick): while an engine draws, its details since the last call into b
 /// ("; DLSS: jitter ..., actor motion ..., its images ... MB") and temporal_mode(); else 0 and b left alone
@@ -93,6 +122,7 @@ struct TemporalImage {
     VkImageView view = VK_NULL_HANDLE;
     VkFormat format = VK_FORMAT_UNDEFINED;
     uint32_t width = 0, height = 0;
+    VkImageUsageFlags usage = 0;
 };
 /// One frame's evaluation. color: the scene as the network samples it (tonemapped, square-root encoded: LDR, RGBA16F; linear
 /// light past 1 with the game's native HDR for an engine whose hdr() says it takes that, its output then linear as well);

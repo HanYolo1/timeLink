@@ -4,8 +4,13 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 
 namespace mkwvk::upscaler_rows {
+
+/// RX_VK_PSYCHOV35_DLSS as parsed by env_switch (-1 when unset/empty): compatible Native HDR paths run by default.
+/// Explicit zero opts out; the tone mapper, engine support and format guards still decide admission.
+inline bool psychov35_compatibility(int setting) { return setting != 0; }
 
 /// The Upscaler row (opts.dlss, RX_VK_DLSS): the game's own network, NVIDIA DLSS, NVIDIA DLAA, AMD FSR 3.1 (built from AMD's
 /// shader sources: gpu/vk/vk_fsr3.cpp), AMD FSR 4 and its native anti-aliasing (AMD's library, a build with FSR 4:
@@ -22,10 +27,10 @@ inline unsigned dlss_bits(bool dlss_ok) { return dlss_ok ? bit(DLSS) | bit(DLAA)
 inline unsigned fsr4_bits(bool fsr4_ok) { return fsr4_ok ? bit(FSR4) | bit(FSR4_AA) : 0u; }
 inline bool is_dlss(int upscaler) { return upscaler == DLSS || upscaler == DLAA; }
 inline bool is_fsr4(int upscaler) { return upscaler == FSR4 || upscaler == FSR4_AA; }
-/// The engines that take Native PsychoV35's RGBA16F scene with RX_VK_PSYCHOV35_DLSS=1 (vk_temporal.cpp temporal_scene_format):
-/// those the frame chain gives linear light in an HDR context, DLSS / DLAA and FSR 4 / its native AA. FSR 3.1 has its own
-/// B10G11R11 inputs, and the game's network and Off need no scene
-inline bool takes_psychov35(int upscaler) { return is_dlss(upscaler) || is_fsr4(upscaler); }
+/// The engines that take Native PsychoV35's RGBA16F scene unless RX_VK_PSYCHOV35_DLSS=0 (vk_temporal.cpp temporal_scene_format):
+/// those the frame chain gives linear light in HDR: DLSS / DLAA, FSR 4 / its native AA and FSR 3.1 on the shared chain.
+/// FSR 3.1's legacy own-input route is not a chain mode; the game's network and Off are separate paths.
+inline bool takes_psychov35(int upscaler) { return is_dlss(upscaler) || is_fsr4(upscaler) || upscaler == FSR3; }
 /// The 3D drawn at full size, the upscaler anti-aliasing alone (DLAA, FSR 4's native AA): the Render resolution row does not
 /// apply
 inline bool full_scale(int upscaler) { return upscaler == DLAA || upscaler == FSR4_AA; }
@@ -40,6 +45,12 @@ inline bool scales_by_mode(int upscaler) { return upscaler == DLSS || upscaler =
 constexpr int kPercent[] = {0, 100, 75, 67, 50, 58, 33, 42, 83, 92};
 constexpr int kValues = sizeof kPercent / sizeof kPercent[0];
 inline int percent(int v) { return v > 0 && v < kValues ? kPercent[v] : 0; }
+/// (timelink) The size the game draws the 3D at for a share (1/10000) of an output of ow x oh: its nearest twelfth, 1 to 12, both
+/// sides rounded up (a third of 4416x1864 drew 1472x622, tests/test_dlss_checks.cpp)
+inline void share_size(uint32_t ow, uint32_t oh, int scale, uint32_t& w, uint32_t& h) {
+    const uint32_t k = (uint32_t)std::clamp((scale * 12 + 5000) / 10000, 1, 12);
+    w = (ow * k + 11) / 12, h = (oh * k + 11) / 12;
+}
 
 /// The steps the Render resolution row takes, best first after Auto. DLSS: its Quality, Balanced, Performance and Ultra
 /// Performance; Auto too, since DLSS follows the game's dynamic size (vk_dlss.cpp makes its feature again when the size
