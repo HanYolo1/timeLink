@@ -4895,7 +4895,6 @@ void present_image(VkImage src, uint32_t sw, uint32_t sh, const int crop[4], VkI
     if (vkWaitForFences(dev.device, 1, &f.done, VK_TRUE, UINT64_MAX) == VK_ERROR_DEVICE_LOST) device_lost();
     framelog_collect(log_slot);
     uint32_t index = 0;
-    if (copy_pending[slot]) copy_pending[slot] = false, st_copy_ns += timestamp_span(copy_pool, 2 * slot), st_copies++;   // (gpu_split.h)
     const int64_t acquire_t0 = fence_t0 ? fps_clock() : 0;   // (then the swapchain's image: the display's pace)
     if (fence_t0) fps_wait(fps_stats::kGpuWait, acquire_t0 - fence_t0);
 #ifdef _WIN32
@@ -4988,6 +4987,8 @@ void present_image(VkImage src, uint32_t sw, uint32_t sh, const int crop[4], VkI
     full_barrier(f.cmd);   // (after the game's work for the frame: earlier submits on this queue)
     if (!copy_pool) copy_pool = timestamp_pool(2 * kPresentSlotsMax);
     if (copy_pool) {   // (gpu_split.h: the copy's own time, from where that work is done)
+        // (the slot's last copy is done: its fence was waited for above)
+        if (copy_pending[slot]) copy_pending[slot] = false, st_copy_ns += timestamp_span(copy_pool, 2 * slot), st_copies++;
         vkCmdResetQueryPool(f.cmd, copy_pool, 2 * slot, 2);
         vkCmdWriteTimestamp2(f.cmd, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, copy_pool, 2 * slot);
     }

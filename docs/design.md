@@ -388,6 +388,9 @@ rate. `tests/test_framegen_fixed_pace.py` runs the timing functions through a mo
    A set on the game's presents whose game frame was due before the render thread handed it over (as with a present held
    in the replay) is measured from where its hand-over puts that frame, as with `RX_VK_FG_GAME_CLOCK=0`: measured from a
    time already past it left all its made frames out but one.
+   Where Windows gives a refresh the display does not take (a streaming host's virtual display at 1000 Hz, a 120 Hz
+   stream), none of that sees the queue. There the presents' own calls do (`full_queue_note`): 24 in a row that wait over
+   half of their time, and the next set leaves one made frame out, at 2x too (`RX_VK_FG_DRAIN=0`: never).
    For a G-SYNC or
    FreeSync display, `RX_VK_FG_FIFO_CAP=1` has NVIDIA Reflex's sleep, while frames are made, hold the game to the
    multiplier's share of refresh - refresh²/3600 frames a second (157 at 165 Hz: 52.5 game frames at 3x), as NVIDIA's
