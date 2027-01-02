@@ -378,6 +378,8 @@ def main():
     check("constexpr int kScreenshotRow = kBugReportRow - 1;" in menu and
           re.search(r'\{TAB_GAMEPLAY, "Take a screenshot".*?\},\n[^{]*\{TAB_GAMEPLAY, "Bug report"', menu, re.S),
           "the row is not the one before the Bug report")
+    close = function((VK / "vk_main.cpp").read_text(encoding="utf-8"), "void mkwvk_close_asked(void) {")
+    check("screenshot_close();" in close, "the window's close does not wait for a screenshot being saved")
     print("ok: screenshots")
 
 

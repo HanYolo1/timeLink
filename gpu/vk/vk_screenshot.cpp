@@ -300,6 +300,27 @@ void screenshot_abort(VkFence fence) {
     cv.notify_all();
 }
 
+void screenshot_close() {
+    if (!busy.load()) return;
+    const int64_t t0 = prof_now();
+    while (busy.load()) {
+        const int64_t waited = prof_now() - t0;
+        if (waited > 5000000000ll) {
+            logf("vk: screenshot: still not saved after 5 s: closing without it");
+            return;
+        }
+        screenshot_collect(VK_NULL_HANDLE);   // (here too: the presents, which collect them, may have stopped)
+        if (waited > 1000000000ll && to_record.load()) {   // (no frame comes any more: a hidden window's)
+            std::lock_guard lk(mu);
+            for (const ShotRef& s : waiting) s->step = Shot::Failed;
+            waiting.clear(), to_record = 0;
+            cv.notify_all();
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    logf("vk: screenshot: the close waited %.0f ms for it", (prof_now() - t0) / 1e6);
+}
+
 ScreenshotNote screenshot_note() {
     std::lock_guard lk(note_mu);
     return note;
