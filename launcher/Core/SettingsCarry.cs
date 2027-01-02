@@ -79,11 +79,28 @@ public static class SettingsCarry
     /// setting of the player's (none, or compile_shaders= alone). Null when it has its own, or nothing has any. A file that is a
     /// link (the player's own arrangement) is left alone. IOException or UnauthorizedAccessException when the write fails (the
     /// build's file as it was)
-    public static SettingsCarried? Fill(string folder, string? userFolder, IEnumerable<string> others)
+    public static SettingsCarried? Fill(string folder, string? userFolder, IEnumerable<string> others) => Fill(folder, userFolder, others, null, false);
+
+    /// The build just made in folder given the player's settings: those of the version it updates (replaced) when that has any,
+    /// else as Fill. Its own file is no reason not to: the build's last step runs the game to prepare its shaders, and a game up to
+    /// nightly 428 wrote its defaults there, which then passed for the player's. Only for a folder that held no settings of the
+    /// player's before the build (Has)
+    public static SettingsCarried? FillMade(string folder, string? replaced, string? userFolder, IEnumerable<string> others) =>
+        Fill(folder, userFolder, others, replaced, true);
+
+    /// Whether the folder's file holds a setting of the player's, or is one not to touch (a link, a folder, too large)
+    public static bool Has(string folder) => Read(Path.Combine(folder, FileName), out var usable) is { } text ? HasSettings(text) : !usable;
+
+    static SettingsCarried? Fill(string folder, string? userFolder, IEnumerable<string> others, string? first, bool over)
     {
         var target = Path.Combine(folder, FileName);
         var existing = Read(target, out var writable);
-        if (!writable || (existing != null && HasSettings(existing))) return null;
+        if (!writable || (!over && existing != null && HasSettings(existing))) return null;
+        if (first != null && Path.Combine(first, FileName) is var mine && !Same(mine, target) && Read(mine, out _) is { } kept && HasSettings(kept))
+        {
+            AtomicFile.Write(target, Merge(existing, kept));
+            return new SettingsCarried(mine, target);
+        }
         var sources = (userFolder != null ? new[] { userFolder } : Array.Empty<string>()).Concat(others)
             .Select(f => Path.Combine(f, FileName))
             .Where(p => !Same(p, target)).ToList();

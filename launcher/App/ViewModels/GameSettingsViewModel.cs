@@ -31,7 +31,8 @@ public sealed class GameSettingViewModel(GameSettingsViewModel page, GameSetting
         get
         {
             var note = setting.Choices.FirstOrDefault(c => c.Value == Value)?.Note;
-            return Tr.Sentences(setting.Help.Length > 0 ? Tr.T(setting.Help) : "", note != null ? Tr.T(note) : "");
+            var missing = GameSettings.MissingNote(page.File, setting, page.Pc);
+            return Tr.Sentences(setting.Help.Length > 0 ? Tr.T(setting.Help) : "", note != null ? Tr.T(note) : "", missing != null ? Tr.T(missing) : "");
         }
     }
 
@@ -224,7 +225,8 @@ public sealed class GameSettingsViewModel : ViewModelBase
             if (found == null && usable && !running && Main.Service.CarrySettings(b.Folder) != null) found = GameSettings.Load(path, out usable);
             if (found != null) (file, loaded) = (found, true);
             var (w, h) = Main.Host?.ScreenSize() ?? (0, 0);
-            Pc = new GameSettingsPc(b.Dlss ?? GameFolder.HasDlss(b.Folder), b.Fsr, Main.Service.Gpus, w, h);
+            Pc = new GameSettingsPc(b.Dlss == true || GameFolder.HasDlss(b.Folder), b.Fsr, Main.Service.Gpus, w, h,
+                                    Versions.TrackOf(b.Version) == Versions.Nightly || Versions.Newer(b.Version, "v0.5.0"));
         }
         Refresh();
     }

@@ -50,6 +50,20 @@ static partial class Program
         Require(SettingsCarry.Fill(empty, null, new[] { made, Make("v0", null, 0) }) == null && !File.Exists(Ini(empty)),
                 "With no settings anywhere nothing is written.");
 
+        // (an update just built: the shaders' step left the game's defaults in the new folder. The updated version's settings win,
+        // also over a newer file of another build's defaults; without any there, the newest; nothing anywhere: as it was)
+        var prepared = Make("v6", "dlss=1\nframe_generation=0\ncompile_shaders=2\n", 0);
+        Require(SettingsCarry.Has(prepared) && SettingsCarry.Has(older) && !SettingsCarry.Has(made) && !SettingsCarry.Has(Make("v7", null, 0)),
+                "Whether a folder holds settings of the player's.");
+        done = SettingsCarry.FillMade(prepared, older, null, new[] { older, newer, prepared });
+        Require(done != null && done.From == Ini(older) && File.ReadAllText(Ini(prepared)) == "dlss=1\nframe_generation=2\ncompile_shaders=2\n",
+                "An update takes the settings of the version it replaces over the defaults its shaders' step wrote.");
+        done = SettingsCarry.FillMade(prepared, made, null, new[] { older, newer, prepared });
+        Require(done != null && done.From == Ini(newer), "With none in the version it replaces, the newest of the others.");
+        var alone = Make("v8", "dlss=1\n", 0);
+        Require(SettingsCarry.FillMade(alone, null, null, new[] { alone, made }) == null && File.ReadAllText(Ini(alone)) == "dlss=1\n",
+                "The first build of all keeps what the game chose.");
+
         // (the user folder a build starts with: Windows always; Linux unless the build's folder has a user/ of its own)
         var data = Path.Combine(root, "data");
         var linux = new SaveEnvironment(Platform.Linux, k => k == "XDG_DATA_HOME" ? data : k == "HOME" ? root : null);

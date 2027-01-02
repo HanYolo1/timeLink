@@ -35,6 +35,7 @@
 
 #include "dlss_checks.h"
 #include "upscaler_rows.h"
+#include "vk_framegen.h"   // (the multiplier as it runs, Auto's too: framegen_now)
 #include "vk_menu.h"
 #include "vk_paths.h"
 #include "vk_reactive.h"
@@ -638,7 +639,7 @@ void dlss_probe() {
 // The renderer's frame generation (vk_framegen.cpp) keeps showing and pacing the frames; DLSS-G makes them, from the window's
 // picture and the temporal chain's depth, motion (with the actor motion in it, vk_temporal.cpp) and camera, which are copied
 // at the chain's evaluation (dlss_fg_inputs) and handed to NGX at the present (dlss_fg_frames). The Insert menu's Frame
-// generation row's 2x and up say how many frames are made (its Auto stays the renderer's own), its Frame generation by row
+// generation row's 2x and up say how many frames are made (its Auto is 2x by DLSS-G where the display has room, framegen_asked), its Frame generation by row
 // whether DLSS-G makes them (DLSS FG, the default where it runs) or the renderer's own; RX_VK_DLSS_FG=0 / 1 over it for a run. Frame
 // generation's device extensions are asked of NGX before the device exists whenever DLSS may run, so the row needs no
 // restart. Its runtime, nvngx_dlssg.dll (libnvidia-ngx-dlssg.so), is looked for where DLSS's is (runtime_dirs). Where it
@@ -1036,7 +1037,7 @@ void dlss_fg_inputs(VkCommandBuffer cmd, const TemporalFrame& f, const float pro
     Fg& g = fgs();
     std::lock_guard lk(g.mu);
     if (g.closed || !fg_start(g)) return;
-    if (opts.framegen < 2) return void(g.have_last = false);   // (not a fixed multiplier: the next inputs start a history)
+    if (framegen_now() < 2) return void(g.have_last = false);   // (not a fixed multiplier: the next inputs start a history)
     const uint32_t rw = f.render_w, rh = f.render_h;
     if (!f.depth.image || !f.motion.image || !rw || !rh) return;
     // the camera without the jitter: view = P^-1 * VP, the camera's frame its inverse

@@ -169,6 +169,12 @@ int main(int argc, char** argv) {
     opts.hold_toggle = 1;
     save();
     CHECK(has("toggle_a=1\n") && !has("toggle_a=0\n"));
+    // A build's --prepare-shaders run: nothing is saved, so its defaults never pass for the player's settings
+    setenv("TIMELINK_PREPARE_ONLY", "1", 1);
+    opts.sharpness = 70;
+    save();
+    CHECK(has("sharpness=40\n"));
+    unsetenv("TIMELINK_PREPARE_ONLY");
     std::puts("PASS: the environment's rows last for the run; the options file keeps the player's");
 }
 """

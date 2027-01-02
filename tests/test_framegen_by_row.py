@@ -180,8 +180,8 @@ int main() {
           "make is not said");
     maker = FgMaker::BuiltIn, skip_now = FG_SKIP_NONE;   // (nothing known: the choice's own line, not the switch's)
     CHECK(starts(line(0), "NVIDIA DLSS Frame Generation (RTX 40"), "no reason known: not the choice's own line");
-    opts.framegen = 1, skip_now = FG_SKIP_NONE;   // (Frame generation's Auto: the renderer's own always)
-    CHECK(starts(line(0), "Not DLSS FG now: DLSS Frame Generation makes a fixed 2x"), "Frame generation's Auto not said");
+    opts.framegen = 1, skip_now = FG_SKIP_NONE;   // (Frame generation's Auto, on a display without room for 2x)
+    CHECK(starts(line(0), "Not DLSS FG now: Auto uses it only where the display has room"), "Frame generation's Auto not said");
     opts.framegen = 3;
     // (RX_VK_DLSS_FG=1: DLSS FG for the run, whatever the row says)
     reset_run();

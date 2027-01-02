@@ -21,6 +21,7 @@
 #include <cmath>
 
 #include "vk_framegen.h"
+#include "fps_stats.h"   // (the Game frame rate cap's rate: framegen_asked)
 #include "framegen_idle.h"   // (timelink: when its images are let go, framegen_idle)
 #include "vk_antilag.h"   // (AMD Anti-Lag 2: which game frame a set shows, antilag_frame / antilag_present_frame)
 #include "vk_dlss.h"   // (NVIDIA DLSS Frame Generation through NGX: dlss_fg_frames)
@@ -149,6 +150,9 @@ struct State {
     // (Auto: the rate to run at where the display takes less than it says, mHz, 0: what it says (taken_rate_note). The display
     // thread writes it, framegen_record reads it)
     std::atomic<int> taken_mhz{0};
+    // (Auto by DLSS FG, framegen_asked: the frames a second the display was seen to take then, mHz, 0: not under what it says.
+    // Kept over a new swapchain, which a change of the multiplier itself makes)
+    std::atomic<int> dlss_taken_mhz{0};
 } fg;
 
 // Used only by present_image, whose lock serializes direct and interpolated presents.
@@ -860,6 +864,8 @@ void display_main() {
     TakenRate rate;
     int rate_told = 0;
     uint64_t rate_chain = 0;
+    TakenRate dlss_rate;   // (Auto by DLSS FG's, and what the display told then: framegen_asked)
+    int dlss_told = 0;
     int64_t copies_ns = 0;   // (this set's copies' calls, noted with its first present)
     Taken taken[2];   // (the set being shown, and the next one, taken early: take_early)
     int held = 0;
@@ -1091,6 +1097,18 @@ void display_main() {
             const auto note_taken = [&](bool shown) {
                 if (!s.auto_timed) {   // (a fixed multiplier: whether its frames queue)
                     const int64_t end = now_ns();
+                    // (Auto by DLSS FG: a 60 frames a second stream from a display that says 1000 Hz would hold the game to 30)
+                    if (opts.framegen == 1 && !taken_off) {
+                        const int told = display_refresh_mhz();
+                        if (told != dlss_told) dlss_told = told, dlss_rate = TakenRate{}, fg.dlss_taken_mhz.store(0, std::memory_order_relaxed);
+                        const int was = dlss_rate.taken;
+                        taken_rate_note(dlss_rate, end, end - t, shown, told);
+                        if (dlss_rate.taken != was) {
+                            fg.dlss_taken_mhz.store(dlss_rate.taken, std::memory_order_relaxed);
+                            logf("vk: frame interpolation: Auto by DLSS FG: the display says %.2f Hz and takes %.1f frames a second",
+                                 told / 1000.0, dlss_rate.taken / 1000.0);
+                        }
+                    }
                     if (full_queue_note(full_queue, end, end - t) && !drain_off) drain = true;
                     return;
                 }
@@ -1176,7 +1194,23 @@ bool fsr_given = false;
 int framegen_capped(int framegen, int dlss_most) {
     return framegen >= 2 && dlss_most > 0 ? std::min(framegen, dlss_most + 1) : framegen;
 }
-int framegen_now() { return framegen_capped(opts.framegen, dlss_fg_most()); }
+/// (timelink) Auto by DLSS FG, which makes fixed multipliers only: 2x, where DLSS-G makes the frames (dlss_most, dlss_fg_most)
+/// and the display has room for twice the game's (framegen_has_room); else Auto stays the renderer's own or FSR 3.1's, a frame
+/// for each refresh. Never more than 2x: a virtual display's refresh says nothing of what a stream takes, and each made frame
+/// costs the GPU. cap: the Game frame rate cap's rate, 0 uncapped (as 60: the frames made are asked for, whatever the game gets to)
+bool framegen_has_room(int refresh_mhz, int taken_mhz, int cap) {
+    const long long rate = cap > 0 ? cap : 60;
+    // (a 119.88 Hz display is a 120 Hz one; taken: what the display was seen to take (taken_rate_note), too little only near the
+    // game's own rate: a game the GPU holds under its cap shows fewer frames too)
+    return refresh_mhz >= rate * 2 * 980 && (taken_mhz <= 0 || taken_mhz >= rate * 1250);
+}
+int framegen_asked() {
+    if (opts.framegen != 1 || dlss_fg_most() <= 0) return opts.framegen;
+    static const int env_max = getenv("HOS_FPS_MAX") ? atoi(getenv("HOS_FPS_MAX")) : 0;   // (as the FPS counter's target)
+    return framegen_has_room(display_refresh_mhz(), fg.dlss_taken_mhz.load(std::memory_order_relaxed),
+                             fps_stats::cap_rate(opts.fps_cap, env_max)) ? 2 : 1;
+}
+int framegen_now() { return framegen_capped(framegen_asked(), dlss_fg_most()); }
 
 FgMaker framegen_maker() {
     // (none recorded for half a second: Frame generation off, or the window's presents without it)
@@ -1896,7 +1930,7 @@ bool framegen_record(VkCommandBuffer cmd, VkImageView src, uint32_t sw, uint32_t
     // (the multiplier the sets were made for, ensure_size above: the row read again here could be one step up by now, the
     // menu runs on the display thread, and the set's last image would be one that was never made)
     const int cur = fg.cur, prev = cur ^ 1, m = fg.mult;
-    const bool auto_rate = opts.framegen == 1;   // (read once, for the same reason)
+    const bool auto_rate = framegen_now() == 1;   // (read once, for the same reason; Auto by DLSS FG is a fixed 2x)
     const bool blend = fg.have_prev && !gap;
     set->reflex_id = reflex_frame();   // (NVIDIA Reflex: the game frame this set shows, vk_reflex.cpp)
     set->antilag_id = antilag_frame();   // (AMD Anti-Lag 2: the same, vk_antilag.cpp)

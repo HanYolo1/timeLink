@@ -23,8 +23,13 @@ public sealed record GameSetting(string Key, GameSettingsTab Tab, string Section
 }
 
 /// What decides which choices are offered: whether the build has DLSS and FSR 4 (null: not known), the makers of this PC's graphics
-/// cards (none: not known) and the screen's size (0 x 0: not known)
-public sealed record GameSettingsPc(bool? Dlss = null, bool? Fsr4 = null, IReadOnlyList<string>? Gpus = null, int ScreenWidth = 0, int ScreenHeight = 0);
+/// cards (none: not known), the screen's size (0 x 0: not known) and whether the version makes frames with FSR 3.1
+public sealed record GameSettingsPc(bool? Dlss = null, bool? Fsr4 = null, IReadOnlyList<string>? Gpus = null, int ScreenWidth = 0, int ScreenHeight = 0,
+                                    bool Fsr3Fg = true)
+{
+    /// Whether DLSS may run here: not in a build without it, nor on a PC known to have no NVIDIA card
+    public bool MayRunDlss => Dlss != false && (Gpus is not { Count: > 0 } gpus || gpus.Contains(SystemInfo.Nvidia));
+}
 
 /// The game's own settings, timeLink_options.ini, changed while the game is closed. The rows, their names, numbers and steps are the
 /// Insert menu's, and tests/test_launcher_game_settings.py compares them. A row shows only when the build's file has its line: the
@@ -89,12 +94,12 @@ public static class GameSettings
             Tr.N("Makes frames between the game's own, for smoother motion, at a little input delay. Fast motion or camera cuts can show artifacts."),
             new GameChoice[]
             {
-                new(0, Tr.N("Off")), new(1, Tr.N("Auto"), Tr.N("A frame for each of the display's refreshes: none made when the game keeps up. Frame pacing does not apply.")),
+                new(0, Tr.N("Off")), new(1, Tr.N("Auto"), Tr.N("With DLSS FG, one made frame between each two of the game's where the display has room for it. Otherwise a frame for each of the display's refreshes, none made when the game keeps up.")),
                 new(2, "2x"), new(3, "3x"), new(4, "4x"), new(5, "5x"), new(6, "6x"), new(7, "7x"), new(8, "8x"),
             }),
         Row("frame_generation_by", GameSettingsTab.Graphics, Frames, Tr.N("Frame generation by"),
-            Tr.N("Who makes the frames at 2x and up. NVIDIA DLSS Frame Generation needs a temporal Upscaler (DLSS, DLAA or FSR) for the scene's depth and motion."),
-            new GameChoice[] { new(0, Tr.N("Auto")), new(1, Tr.N("Built-in FG")), new(2, "FSR 3.1 FG", Offered: false) }),
+            Tr.N("Who makes the frames. NVIDIA DLSS Frame Generation needs a temporal Upscaler (DLSS, DLAA or FSR) for the scene's depth and motion."),
+            new GameChoice[] { new(0, "DLSS FG"), new(1, Tr.N("Built-in FG")), new(2, "FSR 3.1 FG") }),
         Row("frame_pacing", GameSettingsTab.Graphics, Frames, Tr.N("Frame pacing"), Tr.N("When each frame is shown."),
             new GameChoice[]
             {
@@ -413,15 +418,27 @@ public static class GameSettings
         else if (s.Key == "dlss")
             all = all.Where(c => c.Value == now || c.Value switch
             {
-                1 => pc.Dlss != false && (pc.Gpus is not { Count: > 0 } gpus || gpus.Contains(SystemInfo.Nvidia)),
+                1 => pc.MayRunDlss,
                 4 => pc.Fsr4 != false,
                 _ => true,
             });
+        else if (s.Key == "frame_generation_by")
+        {
+            // (0 is DLSS FG, and where that cannot run what the game uses in its place: FSR 3.1 FG, or Auto as a version from before
+            // FSR 3.1 FG names it. 2 is FSR 3.1 FG by choice: offered beside DLSS FG, and not twice)
+            if (!pc.MayRunDlss) all = all.Select(c => c.Value == 0 ? c with { Text = pc.Fsr3Fg ? "FSR 3.1 FG" : Tr.N("Auto") } : c);
+            all = all.Where(c => c.Value != 2 || c.Value == now || (pc.Fsr3Fg && pc.MayRunDlss));
+        }
         var list = all.Where(c => c.Offered || c.Value == now).ToList();
         // (a value a newer version of the game added, or a microphone chosen by its name: kept, and shown as the game's)
         if (list.All(c => c.Value != now)) list.Add(new GameChoice(now, Tr.N("Set in the game")));
         return list;
     }
+
+    /// Why a choice the player may look for is not in the list, null when none is missing: DLSS in a build made without it
+    public static string? MissingNote(IReadOnlyDictionary<string, string> file, GameSetting s, GameSettingsPc pc) =>
+        s.Key is "dlss" or "frame_generation_by" && pc.Dlss == false && (pc.Gpus is not { Count: > 0 } gpus || gpus.Contains(SystemInfo.Nvidia))
+            ? Tr.N("NVIDIA DLSS is not listed: this version was built without it. Turn it on when you build or update.") : null;
 
     /// The lines a new value changes, with what the menu changes along with it (vk_menu.cpp set_row, apply_preset)
     public static Dictionary<string, string?> Change(IReadOnlyDictionary<string, string> file, GameSetting s, int value)

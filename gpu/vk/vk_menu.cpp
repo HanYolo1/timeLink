@@ -122,10 +122,11 @@ const char* hint_in(const char* const* t, int n, int lo, int v, int variant) {
 const char* tx_framegen(int v) {
     static const char* t[] = {"Off", "Auto", "2x", "3x", "4x", "5x", "6x", "7x", "8x"};
     // (Auto, chosen: who makes its frames now (vk_framegen.cpp framegen_maker, as the FPS counter names it). NVIDIA DLSS FG
-    // makes fixed multipliers only, so they are AMD FSR 3.1's or the built-in one's; none made lately (the game keeps up with
+    // where it runs and the display has room for 2x (vk_framegen.cpp framegen_asked); none made lately (the game keeps up with
     // the display): Auto alone)
     if (v == 1 && opts.framegen == 1) {
         const FgMaker m = framegen_maker();
+        if (m == FgMaker::Dlss || m == FgMaker::DlssPaused) return "Auto (DLSS FG)";
         if (m == FgMaker::Fsr3) return "Auto (FSR 3.1 FG)";
         if (m == FgMaker::BuiltIn) return "Auto (Built-in FG)";
     }
@@ -997,6 +998,9 @@ const char* hn_framegen(int v, int variant) {
     // (2x: by AMD FSR 3.1 where it runs, from the scene's depth and motion: vk_framegen.cpp. Variant 1 is that text)
     if (v == 2 && (variant < 0 ? fsr3fi::frames_wanted() != 0 : variant == 1))
         return "One made frame between each two of the game's, by AMD FSR 3.1 from the scene's depth and motion.";
+    // (Auto by DLSS FG: framegen_asked. Variant 1 of Auto is that text)
+    if (v == 1 && (variant < 0 ? opts.framegen == 1 && framegen_now() == 2 : variant == 1))
+        return "One made frame between each two of the game's, by NVIDIA DLSS Frame Generation.";
     if (variant > 0) return nullptr;
     if (v <= 0) return "Only the game's own frames: no added delay.";
     if (v == 1) return "A frame for each of the display's refreshes: none made when the game keeps up. Frame pacing does not apply.";
@@ -1050,7 +1054,7 @@ const char* framegen_skip_text(int why, unsigned most) {
                "The game's own menus have none.";
     case FG_SKIP_REFUSED: return "NGX refused its frames.";
     case FG_SKIP_NOT_BUILT: return "This build has no NVIDIA DLSS (the builder's NVIDIA DLSS tick).";
-    case FG_SKIP_COUNT: return "DLSS Frame Generation makes a fixed 2x and up, not Frame generation's Auto.";
+    case FG_SKIP_COUNT: return "Auto uses it only where the display has room for twice the game's frames.";
     default: return nullptr;
     }
 }
@@ -1373,7 +1377,7 @@ Row rows[] = {
      "show artifacts. With NVIDIA DLSS Frame Generation it goes up to what NVIDIA's runtime makes on this GPU: 6x on an "
      "RTX 50, 2x on an RTX 40.", hn_framegen, false, true},
     {TAB_GRAPHICS, "Frame generation by", &opts.framegen_by, 0, 2, 1, tx_framegen_by,
-     "Who makes the frames at 2x and up. NVIDIA DLSS Frame Generation needs a temporal Upscaler (DLSS, DLAA or FSR) for "
+     "Who makes the frames. NVIDIA DLSS Frame Generation needs a temporal Upscaler (DLSS, DLAA or FSR) for "
      "the scene's depth and motion. Changes at once.", hn_framegen_by, false, true},
     {TAB_GRAPHICS, "Frame pacing", &opts.pace, 0, 1, 1, tx_onoff, "When each frame is shown.", hn_pace},
     {TAB_GRAPHICS, "Game frame rate cap", &opts.fps_cap, 0, 6, 1, tx_fps_cap,
@@ -2090,6 +2094,10 @@ void save() {
     // (one writer at a time: the present's thread, the game's (menu_option_set) and the control bridge's, menu_setting_set)
     static std::mutex save_mu;
     std::lock_guard lk(save_mu);
+    // (timelink) Not in a --prepare-shaders run (vk_main.cpp prepare_only), which the build of a new version ends with: the
+    // defaults it saved into the new folder passed for the player's, so the launcher brought none of theirs, and every update
+    // started from the defaults
+    if (env_on("TIMELINK_PREPARE_ONLY")) return;
     // (timelink) the lines that are not the menu's are kept: the controls, pad_ and key_ (host/nn_hid.c), and their toggle_ flags
     // (and every other line the menu does not write, such as discord_app_id=: they were dropped at the next save)
     std::string kept, others;

@@ -70,6 +70,18 @@ static partial class Program
         Require(GameSettings.ChoicesOf(GameSettings.Parse("frame_generation=12\n"), Row("frame_generation"), new())[^1].Value == 12,
                 "A value the launcher does not know is shown, not replaced.");
 
+        // who makes the frames: DLSS FG by its name where it may run, FSR 3.1 FG beside it, and in its place where it cannot
+        string Makers(GameSettingsPc pc, int now = 0) => string.Join(" ", GameSettings.ChoicesOf(GameSettings.Parse($"frame_generation_by={now}\n"),
+            Row("frame_generation_by"), pc).Select(c => c.Value + ":" + c.Text));
+        Require(Makers(new(Dlss: true)) == "0:DLSS FG 1:Built-in FG 2:FSR 3.1 FG" && Makers(new(Dlss: false)) == "0:FSR 3.1 FG 1:Built-in FG"
+                && Makers(new(Gpus: new[] { SystemInfo.Amd })) == "0:FSR 3.1 FG 1:Built-in FG"
+                && Makers(new(Dlss: true, Fsr3Fg: false)) == "0:DLSS FG 1:Built-in FG" && Makers(new(Dlss: false, Fsr3Fg: false)) == "0:Auto 1:Built-in FG",
+                "Frame generation by: " + Makers(new(Dlss: true)));
+        string? Missing(string key, GameSettingsPc pc) => GameSettings.MissingNote(GameSettings.Parse("dlss=0\n"), Row(key), pc);
+        Require(Missing("dlss", new(Dlss: false)) != null && Missing("frame_generation_by", new(Dlss: false)) != null && Missing("dlss", new(Dlss: true)) == null
+                && Missing("dlss", new(Dlss: false, Gpus: new[] { SystemInfo.Amd })) == null && Missing("vsync", new(Dlss: false)) == null,
+                "A build without DLSS says why it is not in the list.");
+
         // which rows show
         bool Shown(string text, string key, GameSettingsPc? pc = null) => GameSettings.Shown(GameSettings.Parse(text), Row(key), pc ?? new());
         Require(!Shown("options_version=6\n", "vsync") && Shown("options_version=6\nvsync=0\n", "vsync"), "A row the version has not is not shown.");
