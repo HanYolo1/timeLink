@@ -53,6 +53,7 @@
 #include "astc_bc_policy.h"
 #include "drawn_writeback.h"
 #include "vram_compact.h"
+#include "texture_reserve.h"
 #include "evict_reason.h"
 #include "keep_rendered.h"
 #include "target_overlap.h"
@@ -4495,7 +4496,13 @@ void texture_frame(uint64_t completed) {
     // (timelink) and only what gives commit back, from the textures long unused first: vram_compact::commit_excess. With the
     // compaction off, or RX_VK_COMMIT_WHOLE=1: the whole shortfall, whatever it gives back, as before
     if (commit_near) {
-        const uint64_t over = reserve_commit - commit_free;
+        // (the blocks the textures' pool made at the start and holds for later go first, once: texture_reserve.h)
+        if (const uint64_t given = texture_held_release()) {
+            logf("vk: commit limit near: the textures' pool gives back the %llu MB of blocks it held for later",
+                 (unsigned long long)(given >> 20));
+            commit_free += given;
+        }
+        const uint64_t over = reserve_commit > commit_free ? reserve_commit - commit_free : 0;
         uint64_t pool_blocks = 0, pool_free = 0, pool_kept = 0;
         static const bool whole = env_on("RX_VK_COMMIT_WHOLE");
         const bool pooled = !whole && compact_on() && textures_pool_usage(&pool_blocks, &pool_free, &pool_kept);

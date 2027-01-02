@@ -44,7 +44,7 @@ def main():
         raise SystemExit("FAIL: the textures' budget has no commit rule")
     body = rule.group(1)
     # (only what gives commit back goes, the long unused first; the young ones too with less than half the reserve left)
-    for need in ("const uint64_t over = reserve_commit - commit_free;",
+    for need in ("const uint64_t over = reserve_commit > commit_free ? reserve_commit - commit_free : 0;",
                  "pooled ? vram_compact::commit_excess(over, pool_blocks, pool_free, pool_kept) : over;",
                  "const uint64_t to = total_bytes > excess ? total_bytes - excess : 0;",
                  "if (pooled && to < budget) evict_to = to;",
