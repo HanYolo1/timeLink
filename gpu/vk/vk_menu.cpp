@@ -2232,11 +2232,19 @@ void save() {
             }
 #ifdef _WIN32
             // (Windows antivirus, indexers, or sync tools can briefly hold the target open: retry before falling back)
-            for (int tries = 0; tries < 10; tries++) {
-                if (MoveFileExA(part.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING)) return;
+            // (held open through all of it: one try a save until a move works again, as a save comes with every arrow press
+            // on the present's thread, and each waited 180 ms. save_mu held)
+            static bool stays_held = false;
+            const int most = stays_held ? 1 : 10;
+            for (int tries = 0; tries < most; tries++) {
+                if (MoveFileExA(part.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING)) {
+                    stays_held = false;
+                    return;
+                }
                 const DWORD err = GetLastError();
                 if (err != ERROR_SHARING_VIOLATION && err != ERROR_ACCESS_DENIED && err != ERROR_LOCK_VIOLATION) break;
-                if (tries + 1 < 10) Sleep(20);
+                if (tries + 1 < most) Sleep(20);
+                else stays_held = true;
             }
 #else
             if (rename(part.c_str(), path.c_str()) == 0) return;

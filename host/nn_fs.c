@@ -231,11 +231,11 @@ typedef struct {
     HANDLE h; int writable; HANDLE find; WIN32_FIND_DATAA fd; int find_done, is_dir; char path[HOS_FS_PATH];
     ExtraEntry *extras; int nextras, extra_pos;
     Save *save; char relative[HOS_FS_PATH]; int written;
+    int users;   /* (handle_lock: the calls using this file now; its CloseFile waits for them) */
 } Handle;
 static Handle *handles[4096];
 static SRWLOCK handle_lock = SRWLOCK_INIT;
-/* Protect file handle lifetime across lookup and the complete host operation. */
-static SRWLOCK file_call_lock = SRWLOCK_INIT;
+static CONDITION_VARIABLE handle_unused = CONDITION_VARIABLE_INIT;   /* (a file's last user is done) */
 
 static uint64_t new_handle(Handle *h) {
     AcquireSRWLockExclusive(&handle_lock);
@@ -252,6 +252,32 @@ static Handle *get_handle(Ctx *c, uint64_t id) {
     AcquireSRWLockShared(&handle_lock);
     Handle *h = id && id <= 4096 ? handles[id - 1] : NULL;
     ReleaseSRWLockShared(&handle_lock);
+    if (!h) hos_fatal(c, "fs: bad handle %#llx", (unsigned long long)id);
+    return h;
+}
+/* A file's handle stays allocated from its lookup to the end of the call (use_handle, handle_done): its CloseFile takes it
+   out of the table, then waits for that file's own calls alone. Other files' reads and closes never wait for each other */
+static Handle *use_handle(Ctx *c, uint64_t id) {
+    AcquireSRWLockExclusive(&handle_lock);
+    Handle *h = id && id <= 4096 ? handles[id - 1] : NULL;
+    if (h) h->users++;
+    ReleaseSRWLockExclusive(&handle_lock);
+    if (!h) hos_fatal(c, "fs: bad handle %#llx", (unsigned long long)id);
+    return h;
+}
+static void handle_done(Handle *h) {
+    AcquireSRWLockExclusive(&handle_lock);
+    if (!--h->users) WakeAllConditionVariable(&handle_unused);
+    ReleaseSRWLockExclusive(&handle_lock);
+}
+static Handle *take_handle(Ctx *c, uint64_t id) {
+    AcquireSRWLockExclusive(&handle_lock);
+    Handle *h = id && id <= 4096 ? handles[id - 1] : NULL;
+    if (h) {
+        handles[id - 1] = NULL;   /* (no new users from here) */
+        while (h->users) SleepConditionVariableSRW(&handle_unused, &handle_lock, INFINITE, 0);
+    }
+    ReleaseSRWLockExclusive(&handle_lock);
     if (!h) hos_fatal(c, "fs: bad handle %#llx", (unsigned long long)id);
     return h;
 }
@@ -1289,15 +1315,12 @@ HLE(_ZN2nn2fs8OpenFileEPNS0_10FileHandleEPKci) {
 typedef void (*SaveHandleFn)(Ctx *c, Handle *fh);
 static void save_handle_call(Ctx *c, SaveHandleFn fn, int closing) {
     const int away = hos_vcore_away();
-    if (closing) AcquireSRWLockExclusive(&file_call_lock);
-    else AcquireSRWLockShared(&file_call_lock);
-    Handle *fh = get_handle(c, ARG(0));
+    Handle *fh = closing ? take_handle(c, ARG(0)) : use_handle(c, ARG(0));
     const int saving = fh->save != NULL;
     if (saving) AcquireSRWLockExclusive(&save_lock);
     fn(c, fh);
     if (saving) ReleaseSRWLockExclusive(&save_lock);
-    if (closing) ReleaseSRWLockExclusive(&file_call_lock);
-    else ReleaseSRWLockShared(&file_call_lock);
+    if (!closing) handle_done(fh);   /* (closing: fn freed it) */
     if (away) hos_vcore_back();
 }
 
@@ -1322,8 +1345,7 @@ static uint64_t read_at(Ctx *c, uint64_t id, int64_t off, uint64_t buf, uint64_t
     uint64_t done = 0;
     if (!hos_guest_range(buf, size)) return 0;   /* (timelink: the file's bytes go into guest memory only) */
     const int away = hos_vcore_away();
-    AcquireSRWLockShared(&file_call_lock);
-    Handle *fh = get_handle(c, id);
+    Handle *fh = use_handle(c, id);
     static int64_t delay_ns = -1, delay_after_ns;   /* HOS_FS_DELAY_MS=<ms>[,<after s>] (experiment): slower reads */
     if (delay_ns < 0) {
         const char *e = getenv("HOS_FS_DELAY_MS");
@@ -1339,7 +1361,7 @@ static uint64_t read_at(Ctx *c, uint64_t id, int64_t off, uint64_t buf, uint64_t
        committed for it first, or the read fails with ERROR_NOACCESS. Refused (the commit limit, logged with the out-of-memory
        notice): nothing is read, and the caller reports an error rather than a short read) */
     if (size && !hos_commit(buf, size)) {
-        ReleaseSRWLockShared(&file_call_lock);
+        handle_done(fh);
         if (away) hos_vcore_back();
         *oom = 1;
         return 0;
@@ -1364,7 +1386,7 @@ static uint64_t read_at(Ctx *c, uint64_t id, int64_t off, uint64_t buf, uint64_t
             hos_log("fs: read into watched memory: %s at %lld, %llu bytes to %#llx", fh->path, (long long)off,
                     (unsigned long long)done, (unsigned long long)buf);
     }
-    ReleaseSRWLockShared(&file_call_lock);
+    handle_done(fh);
     if (away) hos_vcore_back();
     return done;
 }
@@ -1419,9 +1441,9 @@ HLE(_ZN2nn2fs8ReadFileEPmNS0_10FileHandleElPvmRKNS0_10ReadOptionE) {
 HLE(_ZN2nn2fs11GetFileSizeEPlNS0_10FileHandleE) {
     LARGE_INTEGER sz = {0};   /* (timelink: a folder's handle has no size: 0, not the host stack's bytes) */
     const int away = hos_vcore_away();
-    AcquireSRWLockShared(&file_call_lock);
-    GetFileSizeEx(get_handle(c, ARG(1))->h, &sz);
-    ReleaseSRWLockShared(&file_call_lock);
+    Handle *fh = use_handle(c, ARG(1));
+    GetFileSizeEx(fh->h, &sz);
+    handle_done(fh);
     if (away) hos_vcore_back();
     G64(ARG(0)) = (uint64_t)sz.QuadPart;
     RET(0);
@@ -1485,8 +1507,7 @@ static void fs_close_file(Ctx *c, Handle *fh) {
         }
     }
     if (fh->writable && fs_trace()) hos_log("fs: close %s, written %d, result %d", fh->path, fh->written, closed);
-    free_handle(ARG(0));
-    free(fh);
+    free(fh);   /* (take_handle took it out of the table) */
 }
 HLE(_ZN2nn2fs9CloseFileENS0_10FileHandleE) {
     const int64_t t0 = hos_now_ns();

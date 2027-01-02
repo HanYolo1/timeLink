@@ -146,7 +146,6 @@
             <DataTemplate DataType="vm:ProblemViewModel"><views:ProblemView/></DataTemplate>
             <DataTemplate DataType="vm:ProblemPageViewModel"><views:ProblemPageView/></DataTemplate>
             <DataTemplate DataType="vm:SettingsViewModel"><views:SettingsView/></DataTemplate>
-            <DataTemplate DataType="vm:GameSettingsViewModel"><views:GameSettingsView/></DataTemplate>
             <DataTemplate DataType="vm:SavesViewModel"><views:SavesView/></DataTemplate>
             <DataTemplate DataType="vm:SavesConfirmViewModel"><views:SavesConfirmView/></DataTemplate>
             <DataTemplate DataType="vm:SavesResultViewModel"><views:SavesResultView/></DataTemplate>

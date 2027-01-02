@@ -25,6 +25,9 @@ void screenshot_record(VkCommandBuffer cmd, VkFence done, VkImage src, uint32_t 
 void screenshot_collect(VkFence waited);
 /// (present_image, if the copy's submit failed) release waiting screenshot threads instead of stalling on an unsignalled fence
 void screenshot_abort(VkFence fence);
+/// The window closing (mkwvk_close_asked, on the window's thread): the screenshots asked for are saved before the process ends, which
+/// stops their threads. 5 s at most, and 1 s for a frame to take one of; at once when there are none
+void screenshot_close();
 
 /// How the last screenshot went, for the note on screen
 enum class ScreenshotState { None, Saving, Saved, NoFolder, NoMemory, NoFrame, NotWritten, Busy };

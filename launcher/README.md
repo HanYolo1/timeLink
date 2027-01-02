@@ -158,25 +158,6 @@ game's own language is apart from it: a build setting (step 2), as before.
   <img src="docs/images/settings.png" alt="The launcher's settings: the channel for new builds, the launcher's own channel, where builds go" width="720">
 </p>
 
-## Game settings
-
-*Game settings* on the home changes the settings of the game's own menu while the game is closed: graphics, audio, gameplay
-and controls, for one version at a time. A change is written to that version's `timeLink_options.ini` at once, every other
-line kept, and the game takes it at its next start.
-
-<p align="center">
-  <img src="docs/images/game-settings.png" alt="Game settings: the Graphics tab, with the quality preset, the output resolution and the upscaler" width="720">
-</p>
-
-- While timeLink runs nothing is written, since the game writes the file from its own copy: the page says so until it closes.
-- A version that never ran has no settings yet. It takes the newest of your other versions' (as *Play* does), else it has to be
-  started once, so that its *Auto (this PC)* preset can choose.
-- Only the settings the version has are shown. Bindings, the graphics card, the menu's language and the Debug tab stay in the
-  game's menu.
-
-The rows are `Core/GameSettings.cs`, a copy of the menu's (`gpu/vk/vk_menu.cpp`); timeLink's
-`tests/test_launcher_game_settings.py` fails when a row is added, renamed or given another range in one of them alone.
-
 ## Saves
 
 Every build shares one save folder (`%APPDATA%\timeLink` on Windows, `~/.local/share/timeLink` on Linux). On Windows the
@@ -253,7 +234,7 @@ dotnet run --project App
 
 | | |
 |---|---|
-| `Core/` | `TimeLinkLauncher.Core`: the logic, no UI and no package. Versions and channels (`Versions`), the signed releases of timeLink and of the launcher (`Releases`, `ReleaseTrust`, `ReleaseManifest`), its own update (`SelfUpdate`), each version's builder and its tools.lock (`Toolchains`, `ToolsSource`, `ToolsLock`), game folders, `builds.json` (`BuildRegistry`), remembered settings, make_game.py's command line, `@@` lines, run and check (`MakeGameCommand`, `MakeGameProtocol`, `MakeGameRun`), the game files found on this PC (`GameFiles`), update offers (`UpdatePolicy`), saves (`Saves`, a port of timeLink's `scripts/oot_saves.py`; `SaveText`) and Hookshot's (`HookshotSaves`), the game settings brought to a new build (`SettingsCarry`) and changed here (`GameSettings`), disk space (`Disk`), this PC (`SystemInfo`), shortcuts (`Shortcuts`), installed or portable (`LauncherLayout`, `Installer`), one launcher per home (`InstanceLock`), the launcher's home and command line |
+| `Core/` | `TimeLinkLauncher.Core`: the logic, no UI and no package. Versions and channels (`Versions`), the signed releases of timeLink and of the launcher (`Releases`, `ReleaseTrust`, `ReleaseManifest`), its own update (`SelfUpdate`), each version's builder and its tools.lock (`Toolchains`, `ToolsSource`, `ToolsLock`), game folders, `builds.json` (`BuildRegistry`), remembered settings, make_game.py's command line, `@@` lines, run and check (`MakeGameCommand`, `MakeGameProtocol`, `MakeGameRun`), the game files found on this PC (`GameFiles`), update offers (`UpdatePolicy`), saves (`Saves`, a port of timeLink's `scripts/oot_saves.py`; `SaveText`) and Hookshot's (`HookshotSaves`), the game settings brought to a new build (`SettingsCarry`), disk space (`Disk`), this PC (`SystemInfo`), shortcuts (`Shortcuts`), installed or portable (`LauncherLayout`, `Installer`), one launcher per home (`InstanceLock`), the launcher's home and command line |
 | `Core/Lang/` | The launcher's translations, one catalog per language (`Tr`, [Translations](#translations)) |
 | `App/` | `TimeLinkLauncher`: the Avalonia window. `ViewModels/` (one per page and dialog), `Views/` (one .axaml each, compiled bindings), `Controls/` (icons, bars and spinner), `App.axaml` (the palette and the styles), `Assets/` (the timeLink logo and icon, the Inter font with its licence) |
 | `tests/` | `test_launcher_core.py` (builds `launcher_core/`, which compiles `Core/` and checks it), `test_release.py` (`scripts/release.py`), `test_check_packages.py` (`scripts/check_packages.py`), `fixtures/` (signed test releases, fake Hookshot saves) |

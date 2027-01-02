@@ -349,6 +349,7 @@ bool has_stencil(VkFormat f);
 // device memory (vk_vma.cpp, Vulkan Memory Allocator)
 bool vma_init(PFN_vkGetInstanceProcAddr gipa);
 /// (textures: from the textures' own pool, the one image_compact_* moves allocations in: vk_texture.cpp's compaction)
+extern std::atomic<int64_t> memory_make_ns;   // (vk_vma.cpp: making images and buffers with their memory, ns in all)
 bool create_image(const VkImageCreateInfo& ci, VkImage& image, VmaAllocation& allocation, bool dedicated = false, bool target = false,
                   bool textures = false);
 // (timelink) the textures' pool compacted: VMA's defragmentation, a pass at a time (vk_texture.cpp's compact_step)

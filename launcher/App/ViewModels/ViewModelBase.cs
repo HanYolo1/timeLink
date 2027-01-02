@@ -76,8 +76,6 @@ public interface IWindowHost
     Task<string?> PickFolderAsync(string title, string? start);
     Task CopyAsync(string text);
     void Open(string path);
-    /// The size of the screen the window is on, in its own pixels; 0 x 0 where it is not known
-    (int Width, int Height) ScreenSize();
     void Minimize();
     void Close();
 }

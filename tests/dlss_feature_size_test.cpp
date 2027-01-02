@@ -246,6 +246,9 @@ int main() {
     assert(call(3440, 1440, iw, ih) == 0 && creations == 1);   // (one again later: not given to the 75 % feature either)
     for (int i = 0; i < 29; i++) call(3440, 1440, iw, ih);
     assert(call(3440, 1440, iw, ih) == 1 && creations == 1);   // (the 31st in a row: the game stays at full size, taken)
+    for (int i = 0; i < 40; i++) assert(call(3440, 1440, iw, ih) == 1 && creations == 1);   // (and every one after it)
+    call(2580, 1080, iw, ih);
+    assert(call(3440, 1440, iw, ih) == 0);   // (after a frame at its size they are held again)
     // (a fixed step's first frame at its size before the row has settled (a load right after the change): made at once, as
     // the first feature always is, at that size)
     ranged(); share = 9167; frame = 0;

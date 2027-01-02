@@ -211,6 +211,22 @@ int main(int argc, char** argv) {
         frame(src, W + 32, H + 32, crop, nullptr, nullptr, false, rect);
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
+    // the window closed right after the press: the picture taken by the last frame is saved with no present after it
+    out_dir = std::string(argv[1]) + "/close";
+    CHECK(screenshot_take(folder));
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));   // (its buffers made)
+    frame(src, W + 32, H + 32, crop, nullptr, nullptr, false, rect);
+    screenshot_close();
+    CHECK(screenshot_note().state == ScreenshotState::Saved && alive == kept);
+    // and with no frame to take one of, the close goes on after about a second
+    CHECK(screenshot_take(folder));
+    int64_t t0 = prof_now();
+    screenshot_close();
+    CHECK(screenshot_note().state == ScreenshotState::NoFrame && alive == kept);
+    CHECK(prof_now() - t0 < 3000000000ll);
+    t0 = prof_now();
+    screenshot_close();   // (none: at once)
+    CHECK(prof_now() - t0 < 100000000ll);
     std::this_thread::sleep_for(std::chrono::milliseconds(50));
     OK(vkDeviceWaitIdle(dev.device));
     std::printf("the presenting thread's part, at most: %.3f ms\n", worst_ms);

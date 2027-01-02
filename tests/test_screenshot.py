@@ -370,15 +370,16 @@ def main():
           "finished screenshots are not collected before early returns in present_image")
     check(present.index("vkWaitForFences(dev.device, 1, &f.done") < present.index("screenshot_collect(f.done);") <
           present.index("vkResetFences(dev.device, 1, &f.done)"), "a copy's fence is reset before it is collected")
-    submit = present.find("submit_or_retry(") if "submit_or_retry(" in present else present.find("vkQueueSubmit2(")
     check("screenshot_abort(f.done);" in present and
-          0 <= submit < present.index("screenshot_abort(f.done);") < present.index("if (present_defer_into)"),
+          present.index("submit_or_retry(si, f.done)") < present.index("screenshot_abort(f.done);") < present.index("if (present_defer_into)"),
           "failed present submit does not abort copying screenshots")
     check("&r == &rows[kScreenshotRow]) screenshot_take(screenshots_folder)" in function(menu, "void menu_tick() {"),
           "Enter on Take a screenshot does not take one")
     check("constexpr int kScreenshotRow = kBugReportRow - 1;" in menu and
           re.search(r'\{TAB_GAMEPLAY, "Take a screenshot".*?\},\n[^{]*\{TAB_GAMEPLAY, "Bug report"', menu, re.S),
           "the row is not the one before the Bug report")
+    close = function((VK / "vk_main.cpp").read_text(encoding="utf-8"), "void mkwvk_close_asked(void) {")
+    check("screenshot_close();" in close, "the window's close does not wait for a screenshot being saved")
     print("ok: screenshots")
 
 

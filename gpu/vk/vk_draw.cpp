@@ -7052,7 +7052,8 @@ static void dlss_trace_draw(const NvnState& s, const Program& p, const DrawArgs&
 /// (timelink) A skinned draw into the scene, for the temporal upscaler's actor motion (vk_temporal.cpp: DLSS's and FSR's). OoT's characters and the things that
 /// move by themselves are indexed draws of one vertex stream: the position at attribute 0 (RGB32F or RGBA16F), the weights at 4
 /// (and 5, RGBA8), the joints at 6 (and 7, RGBA16UI or RGBA8UI), the bone palette in the vertex stage's uniform buffer 6 (NVN's
-/// binding 3: 3 x 4 matrices, a whole number of them) and the object's origin in its buffer 4 (binding 1, at 0x40)
+/// binding 3: 3 x 4 matrices, a whole number of them; or binding 4, where the wind's block is in 3: Link's hair, and hair and other
+/// parts of many characters, Longshot's 4646) and the object's origin in its buffer 4 (binding 1, at 0x40)
 static void skin_check(const NvnState& s, const Program& p, const DrawArgs& d, const Targets& at) {
     if (d.mesh || !d.indexed || d.indirect || d.instances != 1 || !at.n || !at.color[0] || !at.depth ||
         !temporal_scene_size(at.width, at.height) || !temporal_scene_format(at.color_format[0]) || s.nvattr < 7 ||
@@ -7061,8 +7062,9 @@ static void skin_check(const NvnState& s, const Program& p, const DrawArgs& d, c
     const auto attr = [&](int i) { return *reinterpret_cast<const nvn_va_st*>(&s.vattr[i]); };
     const nvn_va_st pos = attr(0);
     if ((pos.fmt != NVN_FORMAT_RGB32F && pos.fmt != NVN_FORMAT_RGBA16F) || pos.stream != 0) return;
-    const nvn_p_bind_buf& bones = s.ubo[0][3];
-    if (!bones.addr || bones.size < 48 || bones.size % 48) return;
+    const auto palette = [](const nvn_p_bind_buf& b) { return b.addr && b.size >= 48 && b.size % 48 == 0; };
+    const nvn_p_bind_buf& bones = palette(s.ubo[0][3]) ? s.ubo[0][3] : s.ubo[0][4];
+    if (!palette(bones)) return;
     SkinnedDraw k;
     k.formats = pos.fmt == NVN_FORMAT_RGBA16F ? dlss_actor::kHalfPosition : 0;
     for (int set = 0; set < 2 && 6 + set < s.nvattr; set++) {

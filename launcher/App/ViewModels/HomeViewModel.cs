@@ -119,7 +119,6 @@ public sealed class HomeViewModel : ViewModelBase
         PlayDefaultCommand = new Command(() => { if (Default is { } d) Play(d); }, () => Default is { IsBuilt: true, IsDeleting: false });
         UpdateDefaultCommand = new Command(() => { if (Default is { } d) UpdateBuild(d); }, () => CanStartBuild && Default?.IsDeleting != true);
         SavesDefaultCommand = new Command(() => Main.ShowSaves());
-        GameSettingsCommand = new Command(() => Main.ShowGameSettings());
         CancelLauncherUpdateCommand = new Command(() => UpdateLauncherCommand.Cancel());
         // (not while the launcher updates itself: a check forgets the update it is putting in place)
         CheckForUpdatesCommand = new Command(() =>
@@ -267,7 +266,6 @@ public sealed class HomeViewModel : ViewModelBase
     public Command PlayDefaultCommand { get; }
     public Command UpdateDefaultCommand { get; }
     public Command SavesDefaultCommand { get; }
-    public Command GameSettingsCommand { get; }
     public BusyCommand UpdateLauncherCommand { get; }
     /// Stops the launcher's download (only while it downloads: BusyCommand.CanCancel)
     public Command CancelLauncherUpdateCommand { get; }

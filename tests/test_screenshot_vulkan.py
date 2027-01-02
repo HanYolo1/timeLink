@@ -78,7 +78,7 @@ def main():
         units = [tmp / "vk_screenshot.cpp", ROOT / "tests" / "screenshot_vulkan.cpp"] + sorted(tmp.glob("win32.cpp"))
         subprocess.run([args.cxx, "-std=c++20", "-O2", "-I" + str(tmp), "-I" + str(args.headers), *map(str, units), *flags,
                         "-o", str(exe)], check=True)
-        for name in ("direct", "scaled", "expanded", "native", "larger", "burst"):
+        for name in ("direct", "scaled", "expanded", "native", "larger", "burst", "close"):
             (tmp / name).mkdir()
         subprocess.run([str(exe), str(tmp), str(args.width)], check=True, timeout=120)
 
@@ -107,6 +107,10 @@ def main():
                 check(deep[4] == want, name + ": the HDR10 codes are not the picture's")
         check(files("larger") == [], "a window that grew: a file all the same")
         check(len(files("burst")) == 3, "three at once: %s" % files("burst"))
+        got = files("close")
+        check(len(got) == 1 and got[0].endswith(".png"), "the window closed while one was saved: %s" % got)
+        if args.width <= 1000:
+            check(read_png((tmp / "close" / got[0]).read_bytes())[4] == rgb8(5, 7), "close: not the picture shown")
     print("ok: screenshots on a Vulkan device")
 
 

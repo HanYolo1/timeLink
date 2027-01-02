@@ -99,6 +99,7 @@ using VmaPool = PoolTag*;
 struct VmaAllocationCreateInfo { int flags{}, usage{}, requiredFlags{}; VmaPool pool{}; };
 struct VkMemoryRequirements { uint64_t size{}, alignment{}; uint32_t memoryTypeBits{}; };
 struct VkImageCreateInfo { struct { uint32_t width, height, depth; } extent{}; int format{}; };
+struct MakeTimer { MakeTimer() {} ~MakeTimer() {} };   // (its time, counted there for the log)
 struct Alloc { int block; uint64_t size; bool in_pool; };
 using VmaAllocation = Alloc*;
 struct ImageTag {};

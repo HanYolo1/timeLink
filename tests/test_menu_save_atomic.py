@@ -406,6 +406,18 @@ int main(int argc, char** argv) {
     opts.fps_cap = 4;
     save();
     CHECK(move_calls == 10 && sleep_calls == 9);
+    // 4. Still held at the next save: one try, no wait
+    move_calls = 0, sleep_calls = 0;
+    opts.fps_cap = 5;
+    save();
+    CHECK(move_calls == 1 && sleep_calls == 0);
+    // 5. Let go: the move works, and the save after it waits out a short hold again
+    fail_count = 0, move_calls = 0;
+    save();
+    CHECK(move_calls == 1 && sleep_calls == 0);
+    fail_count = 3, fail_err = ERROR_SHARING_VIOLATION, move_calls = 0;
+    save();
+    CHECK(move_calls == 4 && sleep_calls == 3);
     std::printf("menu save: win_retry ok\n");
     return 0;
 }

@@ -17,7 +17,7 @@ public static class SettingsCarry
     public const int MaxFileSize = 256 << 10;   // (the game reads it whole; the crash report's limit)
     const string Build = "compile_shaders";   // (make_game.py's, the build's choice, not the player's)
 
-    internal static (string? Key, string Value) Line(string line)
+    static (string? Key, string Value) Line(string line)
     {
         line = line.Trim();
         if (line.Length == 0 || line[0] is '#' or ';') return (null, "");
@@ -48,7 +48,7 @@ public static class SettingsCarry
 
     /// A settings file's text: null when there is none, or it is a link, a folder, too large or not UTF-8 (then it is neither
     /// taken nor written over)
-    internal static string? Read(string path, out bool usable)
+    static string? Read(string path, out bool usable)
     {
         usable = false;
         try

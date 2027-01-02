@@ -179,8 +179,6 @@ public sealed class MainViewModel : ViewModelBase
 
     public void ShowSaves() => Navigate(new SavesViewModel(this));
 
-    public void ShowGameSettings() => Navigate(new GameSettingsViewModel(this));
-
     /// The wizard for a version: a new build, building one you have again, or an update of a build (replaces)
     public FilesStepViewModel StartWizard(JobKind kind, string channel, string version, BuildEntry? replaces = null, bool tools = true)
     {
