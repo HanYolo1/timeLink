@@ -134,9 +134,26 @@ def walk(root, parts, key):
             yield from walk(os.path.join(root, n), parts[1:], key)
 
 
+def in_save_work(path):
+    """path is in timeLink's working copy of a save (save-work beside save, host/nn_fs.c): never a save to copy."""
+    return any(part.lower() == "save-work" for name in (os.path.abspath(path), os.path.realpath(path))
+               for part in name.replace("\\", "/").split("/"))
+
+
+def pending_journal(save):
+    """The journal of a save timeLink was still putting in place when it was stopped (save-work/<user id>.journal,
+    host/nn_fs.c): the next start finishes it, over whatever is in the save folder then."""
+    norm = os.path.abspath(save)
+    parent = os.path.dirname(norm)
+    journal = os.path.join(os.path.dirname(parent), "save-work", os.path.basename(norm) + ".journal")
+    return journal if os.path.basename(parent).lower() == "save" and os.path.lexists(journal) else None
+
+
 def find_saves(root):
     """The game's save folders under root, as {profile id: path}; root may be the save folder itself."""
     norm = os.path.normpath(os.path.abspath(root))
+    if in_save_work(norm):
+        return {}
     title_folder = os.path.basename(norm).upper() == TITLE
     if is_save_folder(norm) or title_folder and "0" not in subdirs(norm):
         key = norm
@@ -372,6 +389,12 @@ def save_problems(path):
 
 
 def copy_saves(src, dst, backup, keep_settings, dry_run):
+    for path in (src, dst):
+        if in_save_work(path):
+            raise Fail("save-work is a working copy: copy only the committed save/ folder")
+        journal = pending_journal(path)
+        if journal:
+            raise Fail("a save commit is waiting in %s: start timeLink and quit it from the game before copying" % journal)
     target_path = os.path.normcase(os.path.realpath(dst))
     backup_path = os.path.normcase(os.path.realpath(backup))
     try:
