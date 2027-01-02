@@ -657,5 +657,9 @@
   "Folders you chose elsewhere stay where they are. Taskbar pins and streaming apps need the new path from you.": "Папки, выбранные в других местах, останутся там, где они есть. Для значков на панели задач и приложений для стриминга новый путь нужно указать самостоятельно.",
   "Move": "Переместить",
   "Moving…": "Перемещение…",
-  "Move to another folder…": "Переместить в другую папку…"
+  "Move to another folder…": "Переместить в другую папку…",
+  "Keep texture memory reserved": "Держать память текстур зарезервированной",
+  "Recommended for your GPU": "Рекомендуется для вашего GPU",
+  "Fewer stutters where new areas load on AMD cards. Uses more memory: up to 15% of your graphics card's, held in Windows' memory all session.": "Меньше подтормаживаний при загрузке новых областей на картах AMD. Расходует больше памяти: до 15% памяти видеокарты, удерживаемых в памяти Windows всю сессию.",
+  "Frees that memory when Windows runs low. AMD cards may stutter where new areas load.": "Освобождает эту память, когда Windows её не хватает. На картах AMD возможны подтормаживания при загрузке новых областей."
 }

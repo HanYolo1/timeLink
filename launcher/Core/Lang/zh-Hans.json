@@ -603,5 +603,9 @@
   "Folders you chose elsewhere stay where they are. Taskbar pins and streaming apps need the new path from you.": "你在其他位置选择的文件夹会留在原处。任务栏固定图标和串流应用需要你自己改成新路径。",
   "Move": "移动",
   "Moving…": "正在移动…",
-  "Move to another folder…": "移到其他文件夹…"
+  "Move to another folder…": "移到其他文件夹…",
+  "Keep texture memory reserved": "保留纹理内存",
+  "Recommended for your GPU": "推荐用于你的 GPU",
+  "Fewer stutters where new areas load on AMD cards. Uses more memory: up to 15% of your graphics card's, held in Windows' memory all session.": "在 AMD 显卡上进入新区域时卡顿更少。占用更多内存：最多为显卡显存的 15%，整个游戏过程中都占用 Windows 内存。",
+  "Frees that memory when Windows runs low. AMD cards may stutter where new areas load.": "在 Windows 内存不足时释放这部分内存。AMD 显卡在进入新区域时可能会卡顿。"
 }

@@ -657,5 +657,9 @@
   "Folders you chose elsewhere stay where they are. Taskbar pins and streaming apps need the new path from you.": "Foldery wybrane w innych miejscach zostają tam, gdzie są. W ikonach przypiętych do paska zadań i aplikacjach do streamingu trzeba samodzielnie ustawić nową ścieżkę.",
   "Move": "Przenieś",
   "Moving…": "Przenoszenie…",
-  "Move to another folder…": "Przenieś do innego folderu…"
+  "Move to another folder…": "Przenieś do innego folderu…",
+  "Keep texture memory reserved": "Trzymaj zarezerwowaną pamięć tekstur",
+  "Recommended for your GPU": "Zalecane dla twojego GPU",
+  "Fewer stutters where new areas load on AMD cards. Uses more memory: up to 15% of your graphics card's, held in Windows' memory all session.": "Mniej przycięć przy wczytywaniu nowych obszarów na kartach AMD. Zużywa więcej pamięci: do 15% pamięci karty graficznej, trzymane w pamięci Windows przez całą sesję.",
+  "Frees that memory when Windows runs low. AMD cards may stutter where new areas load.": "Zwalnia tę pamięć, gdy Windowsowi jej brakuje. Karty AMD mogą się przycinać przy wczytywaniu nowych obszarów."
 }

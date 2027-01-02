@@ -621,5 +621,9 @@
   "Folders you chose elsewhere stay where they are. Taskbar pins and streaming apps need the new path from you.": "Ordner, die du anderswo gewählt hast, bleiben, wo sie sind. In Taskleisten-Symbolen und Streaming-Apps musst du den neuen Pfad selbst eintragen.",
   "Move": "Verschieben",
   "Moving…": "Verschiebe…",
-  "Move to another folder…": "In einen anderen Ordner verschieben…"
+  "Move to another folder…": "In einen anderen Ordner verschieben…",
+  "Keep texture memory reserved": "Texturspeicher reserviert halten",
+  "Recommended for your GPU": "Für deine GPU empfohlen",
+  "Fewer stutters where new areas load on AMD cards. Uses more memory: up to 15% of your graphics card's, held in Windows' memory all session.": "Weniger Ruckler beim Laden neuer Gebiete auf AMD-Karten. Braucht mehr Speicher: bis zu 15 % des Grafikkartenspeichers, die ganze Sitzung über in Windows' Speicher gehalten.",
+  "Frees that memory when Windows runs low. AMD cards may stutter where new areas load.": "Gibt diesen Speicher frei, wenn Windows knapp wird. AMD-Karten können beim Laden neuer Gebiete ruckeln."
 }
