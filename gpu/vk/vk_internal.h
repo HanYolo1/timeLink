@@ -94,6 +94,9 @@ struct Device {
     // (timelink) how many of its images may be held acquired at once with no acquire timeout: the count less the surface's
     // minImageCount (the Vulkan spec's limit). vk_framegen.cpp's present ahead holds two
     std::atomic<uint32_t> swap_spare{0};
+    // (timelink) present_image's frame slots while frame generation runs, as create_swapchain made the chain for frame
+    // generation's sets (present_slots_for: 3, or a slot per frame of two sets where the chain is made for two)
+    std::atomic<uint32_t> swap_slots{3};
     std::vector<VkImageView> swap_views;   // (timelink) a view of each, for Dear ImGui's overlays (VK_NULL_HANDLE: none)
     VkFormat swap_view_format = VK_FORMAT_UNDEFINED;   // (their format: the UNORM one of an sRGB swapchain when it can be)
     bool swap_mutable = false;   // (VK_KHR_swapchain_mutable_format: an sRGB swapchain's images viewed as UNORM)
@@ -106,6 +109,9 @@ struct Device {
     bool present_queue_supported = false;
     std::mutex present_queue_mu;
     uint32_t present_family = 0;   // (present_queue's family, the swapchain's images shared with it)
+    // (present_queue is a second queue of the replay's family, taken only while the submits wait for the presents under frame
+    // generation: present_lock.h. false: a compute family's, RX_VK_PRESENT_QUEUE=1, every present's)
+    bool present_queue_learned = false;
     // (timelink) the presenter thread's own queue (vk_replay.cpp, RX_VK_PRESENT_THREAD=0: none): a second queue of the replay's
     // family where it has one, else a queue of a compute family; no other thread submits or presents on it, so the presents never
     // take the replay's lock. VK_NULL_HANDLE, or a family that cannot present to the window: the presents stay on the game's
@@ -394,8 +400,17 @@ std::string device_report_text();
 int shot_ask_next(const char* path, void (*done)(void* ctx, int64_t present, int ok), void* ctx);
 
 bool create_swapchain(uint32_t width, uint32_t height);
-void present_thread_drain();   // (vk_replay.cpp: the presenter thread's present made, RX_VK_PRESENT_THREAD)
+bool present_thread_drain();   // (vk_replay.cpp: the presenter thread's present made, RX_VK_PRESENT_THREAD; false: not in 5 s)
+bool swapchain_made_ready();   // (vk_replay.cpp: and so the swapchain can be destroyed)
 int swapchain_framegen();   // (vk_main.cpp: frame generation's fixed multiplier as the swapchain is made for it, 0 none)
+/// (timelink) present_image's frame slots (vk_replay.cpp frames[]), at most; ImGui keeps one more vertex buffer (vk_imgui.cpp)
+constexpr int kPresentSlotsMax = 8;
+/// (timelink, vk_replay.cpp) The upscaler's evaluation in a recording's command buffer, timed for the log (gpu_split.h); false: not
+bool gpu_upscaler_begin(VkCommandBuffer cmd);
+void gpu_upscaler_end(VkCommandBuffer cmd);
+/// (timelink, vk_gpu_state.cpp) The NVIDIA card's clocks and load now, a log line from a worker thread
+void gpu_state_log();
+int present_slots_for(int framegen, bool two_sets);   // (vk_replay.cpp: the slots present_image uses; create_swapchain's)
 bool swapchain_dlssg();     // (vk_main.cpp: and DLSS-G makes its sets: V-Sync Auto's FIFO)
 void retire_swapchain();   // (dev.present_mu held)
 bool invalidate_lost_surface(VkResult result);   // (dev.present_mu held)

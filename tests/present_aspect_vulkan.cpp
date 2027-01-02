@@ -33,6 +33,7 @@ void logf(const char*,...) {}
 void record_actual(VkCommandBuffer command,VkImage src,uint32_t sw,uint32_t sh,const int* crop,VkImage dst) {
     struct { VkCommandBuffer cmd; } f{command};
     VkImageView view=VK_NULL_HANDLE;
+    [[maybe_unused]] const VkFormat framegen_format=VK_FORMAT_UNDEFINED;
 // @PRODUCTION_PRESENT@
 }
 uint32_t memory_type(uint32_t bits,VkMemoryPropertyFlags flags) {

@@ -112,6 +112,25 @@ int main() {
     CHECK(short_excess(6709 * MB, 6450 * MB) == 259 * MB);
     CHECK(short_excess(7680 * MB, 6450 * MB) == 1230 * MB);            // (7.5 of 7.0 GB: the whole excess)
     CHECK(short_excess(5000 * MB, 6450 * MB) == kShortGive);           // (under the line: refused all the same)
+    // near Windows' commit limit: nothing while the pool is at its blocks made at the start (18 of 128 MB, 1052 MB of images), or
+    // with room enough in the blocks that stay; else what makes the rest fit in them, never more than the images
+    CHECK(commit_excess(500 * MB, 2304 * MB, 1252 * MB, 2304 * MB) == 0);
+    CHECK(commit_excess(500 * MB, 2304 * MB, 10 * MB, 2304 * MB) == 0);
+    CHECK(commit_excess(0, 4096 * MB, 0, 2304 * MB) == 0);
+    CHECK(commit_excess(500 * MB, 4096 * MB, 1000 * MB, 2304 * MB) == 0);                // (the compaction alone: 3096 fit in 3371)
+    CHECK(commit_excess(512 * MB, 4096 * MB, 0, 2304 * MB) == 4096 * MB - 3584 * MB / 16 * 15);
+    CHECK(commit_excess(3000 * MB, 4096 * MB, 0, 2304 * MB) == 4096 * MB - 2304 * MB / 16 * 15);   // (no further than the kept blocks)
+    CHECK(commit_excess(9000 * MB, 1024 * MB, 24 * MB, 0) == 1000 * MB);
+    {   // a shortfall that stays (something else holds the commit): each pass asks for less, and it ends, where the whole
+        // shortfall asked again at every look took the cache down for nothing
+        uint64_t images = 2200 * MB, gone = 0;
+        for (int i = 0; i < 100; i++) {
+            const uint64_t e = commit_excess(500 * MB, 2304 * MB, 2304 * MB - images, 2304 * MB);
+            images -= e, gone += e;
+        }
+        CHECK(gone == 0);
+    }
+    CHECK(commit_short(1279 * MB, 2560 * MB) && !commit_short(1280 * MB, 2560 * MB));
     std::printf("PASS: the compaction's rules\n");
     return 0;
 }

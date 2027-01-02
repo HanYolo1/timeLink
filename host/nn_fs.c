@@ -466,21 +466,50 @@ static uint64_t read_at(Ctx *c, uint64_t id, int64_t off, uint64_t buf, uint64_t
     return done;
 }
 
+/* (timeLink: how long the game's file calls took since the last look, waits for another thread's call in them: the longest
+   ones beside the log's late frames say whether files held the game up. nn_vi.c asks every 5 s) */
+static volatile LONG64 ft_reads, ft_bytes, ft_read_ns, ft_read_max, ft_closes, ft_close_ns, ft_close_max;
+static void ft_add(volatile LONG64 *n, volatile LONG64 *sum, volatile LONG64 *most, int64_t ns) {
+    InterlockedIncrement64(n);
+    InterlockedExchangeAdd64(sum, ns);
+    for (LONG64 m = *most; ns > m;) {
+        const LONG64 was = InterlockedCompareExchange64(most, ns, m);
+        if (was == m) break;
+        m = was;
+    }
+}
+void hos_fs_times_log(void) {
+    const LONG64 reads = InterlockedExchange64(&ft_reads, 0), bytes = InterlockedExchange64(&ft_bytes, 0);
+    const LONG64 read_ns = InterlockedExchange64(&ft_read_ns, 0), read_max = InterlockedExchange64(&ft_read_max, 0);
+    const LONG64 closes = InterlockedExchange64(&ft_closes, 0), close_ns = InterlockedExchange64(&ft_close_ns, 0);
+    const LONG64 close_max = InterlockedExchange64(&ft_close_max, 0);
+    if (read_max < 8000000 && close_max < 8000000) return;   /* (nothing took half a 60 fps frame) */
+    hos_log("fs: %lld reads, %.1f MB, %.1f ms in all, the longest %.1f ms; %lld closes, %.1f ms in all, the longest %.1f ms",
+            (long long)reads, bytes / 1048576.0, read_ns / 1e6, read_max / 1e6, (long long)closes, close_ns / 1e6, close_max / 1e6);
+}
+static uint64_t read_timed(Ctx *c, uint64_t id, int64_t off, uint64_t buf, uint64_t size, int *oom) {
+    const int64_t t0 = hos_now_ns();
+    const uint64_t n = read_at(c, id, off, buf, size, oom);
+    InterlockedExchangeAdd64(&ft_bytes, (LONG64)n);
+    ft_add(&ft_reads, &ft_read_ns, &ft_read_max, hos_now_ns() - t0);
+    return n;
+}
+
 /* ReadFile(FileHandle, long offset, void* buf, unsigned long size) -> Result (must read it all) */
 HLE(_ZN2nn2fs8ReadFileENS0_10FileHandleElPvm) {
     int oom = 0;
-    uint64_t n = read_at(c, ARG(0), (int64_t)ARG(1), ARG(2), ARG(3), &oom);
+    uint64_t n = read_timed(c, ARG(0), (int64_t)ARG(1), ARG(2), ARG(3), &oom);
     RET(oom ? R_OUT_OF_MEMORY : n == ARG(3) ? 0 : 0x2EE202);   /* fs::ResultOutOfRange */
 }
 /* ReadFile(unsigned long* read, FileHandle, long offset, void* buf, unsigned long size[, ReadOption const&]) */
 HLE(_ZN2nn2fs8ReadFileEPmNS0_10FileHandleElPvm) {
     int oom = 0;
-    G64(ARG(0)) = read_at(c, ARG(1), (int64_t)ARG(2), ARG(3), ARG(4), &oom);
+    G64(ARG(0)) = read_timed(c, ARG(1), (int64_t)ARG(2), ARG(3), ARG(4), &oom);
     RET(oom ? R_OUT_OF_MEMORY : 0);
 }
 HLE(_ZN2nn2fs8ReadFileEPmNS0_10FileHandleElPvmRKNS0_10ReadOptionE) {
     int oom = 0;
-    G64(ARG(0)) = read_at(c, ARG(1), (int64_t)ARG(2), ARG(3), ARG(4), &oom);
+    G64(ARG(0)) = read_timed(c, ARG(1), (int64_t)ARG(2), ARG(3), ARG(4), &oom);
     RET(oom ? R_OUT_OF_MEMORY : 0);
 }
 /* GetFileSize(long*, FileHandle) */
@@ -517,10 +546,12 @@ HLE(_ZN2nn2fs11SetFileSizeENS0_10FileHandleEl) {
 }
 HLE(_ZN2nn2fs9FlushFileENS0_10FileHandleE) { FlushFileBuffers(get_handle(c, ARG(0))->h); RET(0); }
 HLE(_ZN2nn2fs9CloseFileENS0_10FileHandleE) {
+    const int64_t t0 = hos_now_ns();
     Handle *fh = get_handle(c, ARG(0));
     CloseHandle(fh->h);
     free_handle(ARG(0));
     free(fh);
+    ft_add(&ft_closes, &ft_close_ns, &ft_close_max, hos_now_ns() - t0);
 }
 
 /* CreateFile(char const*, long size) */
