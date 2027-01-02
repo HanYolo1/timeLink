@@ -390,6 +390,47 @@ def run_cases(lib, tmp, only):
     f.unmount()
     print("PASS (g): phase 1 failure preserves C and notes; a later Commit publishes", flush=True)
 
+    f = new("unsaved")
+    kept = lambda n: f.w.with_name(UID + ".unsaved-%d" % n)
+    (f.c / "slot_00").mkdir()
+    (f.c / "slot_00/progress.sav").write_bytes(b"old")
+    f.mount()
+    f.unmount()
+    f.mount()
+    assert not kept(1).exists(), "an untouched work folder was kept"
+    f.replace("slot_00/progress.sav", b"refused save")
+    (f.c / "0.timelink-new").mkdir()
+    (f.c / "0.timelink-new/x").write_bytes(b"")   # (staging fails, as on a full disk)
+    for _ in range(50):
+        assert f.commit() == ERROR
+    assert f.text().count("fs: save: NOT saved (") == 1, "a refused Commit is logged, but not at every retry"
+    f.unmount()
+    f.mount()
+    assert (f.w / "slot_00/progress.sav").read_bytes() == b"old"
+    assert (kept(1) / "slot_00/progress.sav").read_bytes() == b"refused save"
+    assert "a save that was not finished: kept in" in f.text()
+    (f.c / "0.timelink-new/x").unlink()
+    f.replace("slot_00/progress.sav", b"good")
+    assert f.commit() == 0
+    assert "fs: save: saved after 50 refused tries" in f.text()
+    f.unmount()
+    f.mount()
+    assert not kept(2).exists(), "a committed save was kept as unfinished"
+    f.unmount()
+    # (the save folder changed later, by an import or an earlier version: the old work copy is no unfinished save)
+    (f.c / "slot_00/progress.sav").write_bytes(b"imported")
+    later = time.time() + 60
+    os.utime(f.c / "slot_00/progress.sav", (later, later))
+    f.mount()
+    assert not kept(2).exists() and (f.w / "slot_00/progress.sav").read_bytes() == b"imported"
+    for i in range(6):
+        f.replace("new.sav", b"%d" % i)
+        f.unmount()
+        f.mount()
+    assert [(kept(n) / "new.sav").read_bytes() for n in range(1, 6)] == [b"5", b"4", b"3", b"2", b"1"] and not kept(6).exists()
+    f.unmount()
+    print("PASS: a refused Commit is logged once, and its save is kept at the next mount", flush=True)
+
     f = new("h")
     (f.c / "option.sav").write_bytes(old)
     outside = f.root / "outside"
