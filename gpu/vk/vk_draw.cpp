@@ -9423,6 +9423,40 @@ void precompile_run(void (*progress)(size_t done, size_t total)) {
 // (timelink) The pipelines the notes predict for the programs no note names (vk_predict.cpp), after a prepare that prepared: each built
 // once for the driver's own cache and let go. Not into ours (timeLink_vk_pipelines.bin, read whole at every start: ~40000 more pipelines made
 // it 1.7 GB), nor kept: each program is borrowed from timeLink_programs.bin for its pipelines and let go
+/// A version 2 state list's pipelines added to keys, each once: by what pipeline_key bakes in, as far as the list says it (many records
+/// differ only in state this device sets at the draw, and name one pipeline). What a program does not read of the vertex layout is not
+/// known here, so the count is a little high: 26,837 where a preparation built 24,726, of 42,793 records. Returns the compute programs
+/// it names, which are no pipelines to note
+size_t state_list_count(const std::string& path, std::unordered_set<uint64_t>& keys) {
+    size_t computes = 0;
+    FILE* f = fopen(path.c_str(), "rb");
+    if (!f) return 0;
+    char magic[8];
+    uint32_t size = 0;
+    if (fread(magic, 8, 1, f) == 1 && fread(&size, 4, 1, f) == 1 && !memcmp(magic, kStateMagic2, 8) && size == sizeof(StateRec2)) {
+        std::vector<StateRec2> some(256);
+        for (size_t n; (n = fread(some.data(), sizeof(StateRec2), some.size(), f)) > 0;)
+            for (size_t i = 0; i < n; i++) {
+                StateRec2 r = some[i];
+                if (r.kind) {
+                    computes += r.kind == StateRec2::kCompute;
+                    continue;
+                }
+                r.topo = (uint32_t)topology_class((VkPrimitiveTopology)r.topo);
+                std::memset(r.stride, 0, sizeof r.stride);   // (dynamic state always)
+                // (variant is the answers' hash: which program it is, however it was asked)
+                r.nanswers = r.nquestions = 0, std::memset(r.answers, 0, sizeof r.answers), std::memset(r.questions, 0, sizeof r.questions);
+                if (r.mesh) std::memset(r.vattr, 0, sizeof r.vattr), std::memset(r.divisor, 0, sizeof r.divisor), r.nvattr = 0;
+                if (dev.eds3_blend) std::memset(r.blend, 0, sizeof r.blend), r.blend_en = r.chmask = 0;
+                if (dev.eds3_polygon) r.poly_mode = 0;
+                if (dev.eds3_clamp) r.depth_clamp = 0;
+                if (dev.eds3_a2c) r.a2c = 0;
+                keys.insert(state_hash(r));
+            }
+    }
+    fclose(f);
+    return computes;
+}
 /// (timelink) The preparation's three parts as the files on disk count them before it runs: PrepareBar's guesses, so that the bar
 /// has every part in its total from the start. The seed's programs (its header); the pipelines the notes will predict, about one and
 /// a half a seed program (56,588 for 38,809 programs with the shipped list of 25,251 states); the pipelines the notes and state
@@ -9447,11 +9481,25 @@ void prepare_guess(size_t out[3]) {
         out[0] = programs, out[1] = programs + programs / 2;
     }
     pipe_notes_carry_over();   // (counted by their size)
-    const int64_t notes = size_of(pipe_notes_path()), computes = size_of(computes_path());
-    const int64_t lists = std::max<int64_t>(0, size_of(state_list_path("timeLink_pipeline_states_shipped.bin")) - 12) +
-                          std::max<int64_t>(0, size_of(state_list_path("timeLink_pipeline_states.bin")) - 12);
-    out[2] = (size_t)(std::max<int64_t>(0, notes - 16) / (int64_t)sizeof(PipeNote) + lists / (int64_t)sizeof(StateRec) +
-                      std::max<int64_t>(0, computes - 8) / 8);
+    // (this build's notes alone: another's are dropped, notes_open_locked. Those of an earlier preparation hold the lists' pipelines
+    // already, each once, so the lists are not added to them)
+    size_t notes = 0;
+    if (FILE* f = fopen(pipe_notes_path().c_str(), "rb")) {
+        uint64_t head[2] = {0, 0};
+        if (fread(head, 8, 2, f) == 2 && head[0] == program_cache_stamp() && head[1] == sizeof(PipeNote))
+            notes = (size_t)(std::max<int64_t>(0, size_of(pipe_notes_path()) - 16) / (int64_t)sizeof(PipeNote));
+        fclose(f);
+    }
+    std::unordered_set<uint64_t> listed;
+    size_t shipped_computes = 0;
+    if (!env_on("RX_VK_NO_STATE_LIST")) {
+        shipped_computes = state_list_count(state_list_path("timeLink_pipeline_states_shipped.bin"), listed);
+        state_list_count(state_list_path("timeLink_pipeline_states.bin"), listed);
+    }
+    out[2] = std::max(notes, listed.size());
+    // (loads at create, the default: the noted pipelines alone, precompile_warm. Else the compute programs too)
+    if (!programs_load_at_create())
+        out[2] += std::max(shipped_computes, (size_t)(std::max<int64_t>(0, size_of(computes_path()) - 8) / 8));
 }
 
 void note_color_types(const PipeNote& n, uint8_t types[8]) {
