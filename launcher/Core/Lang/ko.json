@@ -171,9 +171,8 @@
   "Keep timeLink's game settings (option.sav)": "timeLink의 게임 설정(option.sav) 유지",
   "Backup first, to {0}": "먼저 {0}에 백업",
   "Nothing there yet to back up.": "아직 백업할 것이 없습니다.",
-  "Close the game first.": "먼저 게임을 닫으세요.",
-  "Close the game and the emulator first.": "먼저 게임과 에뮬레이터를 닫으세요.",
-  "Close the game and {0} first.": "먼저 게임과 {0}을(를) 닫으세요.",
+  "Close {0} first.": "먼저 {0}을(를) 닫으세요.",
+  "Nothing is replaced: there is no save there yet.": "대체되는 것이 없습니다. 그곳에는 아직 세이브가 없습니다.",
   " (profile {0}…)": " (프로필 {0}…)",
   "Saves imported from {0}": "{0}에서 가져온 세이브",
   "Saves exported to {0}": "{0}(으)로 내보낸 세이브",
@@ -812,5 +811,9 @@
   "Folders you chose elsewhere stay where they are. Taskbar pins and streaming apps need the new path from you.": "다른 곳에 지정한 폴더는 그대로 있습니다. 작업 표시줄 고정 항목과 스트리밍 앱에는 새 경로를 직접 지정해야 합니다.",
   "Move": "옮기기",
   "Moving…": "옮기는 중…",
-  "Move to another folder…": "다른 폴더로 옮기기…"
+  "Move to another folder…": "다른 폴더로 옮기기…",
+  "Keep texture memory reserved": "텍스처 메모리 예약 유지",
+  "Recommended for your GPU": "내 GPU에 권장",
+  "Fewer stutters where new areas load on AMD cards. Uses more memory: up to 15% of your graphics card's, held in Windows' memory all session.": "AMD 카드에서 새 지역을 불러올 때 끊김이 줄어듭니다. 메모리를 더 씁니다: 그래픽 카드 메모리의 최대 15%를 세션 내내 Windows 메모리에 잡아 둡니다.",
+  "Frees that memory when Windows runs low. AMD cards may stutter where new areas load.": "Windows 메모리가 부족해지면 그 메모리를 풉니다. AMD 카드는 새 지역을 불러올 때 끊길 수 있습니다."
 }

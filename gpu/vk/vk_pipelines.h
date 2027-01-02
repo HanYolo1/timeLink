@@ -23,7 +23,7 @@ struct NoteRef {
     uint32_t vattr[16]{};
     uint8_t color_types[8]{};
 };
-/// Every note's reference, read by position (26 KB a note: none is read whole)
+/// Every note's reference, read in the file's order
 std::vector<NoteRef> pipe_notes_refs();
 std::vector<uint64_t> program_cache_compute_keys();   // (vk_progcache.cpp: the kept compute programs, for the first start's warm)
 std::string load_fallback_path();   // (timeLink_load_start.txt beside the notes: load_default.h)
@@ -39,7 +39,7 @@ VkPipeline compute_pipeline_from_caches(const Program& p);
 VkPipeline compute_pipeline_by_module_id(const Program& p, const uint8_t* id, uint32_t size);
 /// A pipeline made ahead of its first draw: the draw's lookup takes it (graphics_pipeline). False: that key has one already,
 /// and pl is destroyed
-bool pipeline_keep_ready(uint64_t key, VkPipeline pl);
+bool pipeline_keep_ready(uint64_t key, VkPipeline pl, const Program* made_from);   // (made_from: graphics_pipeline)
 void program_layout(Program& p);   // (ensure_layout)
 /// The compute program variants this install's play dispatched before (timeLink_compute_variants.bin): key, variant
 std::vector<std::pair<uint64_t, uint64_t>> compute_variants_learned();

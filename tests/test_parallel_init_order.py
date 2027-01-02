@@ -71,7 +71,7 @@ def main():
     jobs = cut(replay, "    struct Job {", "    seg_ms += std::chrono::duration")
     have_seg_init = "std::mutex seg_init_mu;" in texture
     exits = {"init_end_fail": 3} if have_seg_init else {}   # (replay_fatal ends the process)
-    for step in ("record_segment(c, j->g);", "texture_begin_recording(j->r->upload, j->r->value);", "vkQueueSubmit2(",
+    for step in ("record_segment(c, j->g);", "texture_begin_recording(j->r->upload, j->r->value);", "submit_or_retry(",
                  "j->uploads = texture_uploads_recorded();", "par_pool.cv.notify_all();"):
         if step not in jobs:
             raise SystemExit("the parallel block no longer has: " + step)

@@ -53,7 +53,9 @@
 #include "astc_bc_policy.h"
 #include "drawn_writeback.h"
 #include "vram_compact.h"
+#include "texture_reserve.h"
 #include "evict_reason.h"
+#include "upload_tune.h"
 #include "keep_rendered.h"
 #include "target_overlap.h"
 #include "host_shaders/block_linear_unswizzle_2d_comp_spv.h"
@@ -350,9 +352,10 @@ bool pool_take(uint64_t key, VkImage& image, VmaAllocation& allocation, std::uno
     return true;
 }
 void pool_destroy(Pooled& p) {
+    std::vector<VkImageView> views;
     for (auto& kv : p.views)
-        if (kv.second) vkDestroyImageView(dev.device, kv.second, nullptr);
-    destroy_image(p.image, p.allocation);
+        if (kv.second) views.push_back(kv.second);
+    destroy_image_later(p.image, p.allocation, std::move(views));   // (on the reaper's thread: vk_vma.cpp)
     st_pool_destroyed++;
 }
 /// (texture_frame) a dead render target's image the GPU is done with, into the pool
@@ -1042,11 +1045,29 @@ bool upload_astc_gpu(Texture& tex, uint64_t total, const Ranges* dirty) {
         return false;
     }
     std::vector<uint8_t> scratch;
+    // (timeLink: a big array's layers on several threads: the terrain's two of 56 MB took 17 to 38 ms of the render thread each as an
+    // area came in. Only what is read in place: a layer gathered into the scratch is copied before the next one takes it)
+    const uint32_t nthreads = upload_tune::copy_threads(tail * layers.size(), std::thread::hardware_concurrency());
+    struct Piece { uint8_t* to; const uint8_t* from; uint64_t n; };
+    std::vector<Piece> pieces;
     for (size_t k = 0; k < layers.size(); k++) {
         const uint64_t at = (uint64_t)layers[k] * layer_size + tail0;
         if (at >= total) continue;
         const uint64_t n = std::min(tail, total - at);
-        std::memcpy(s.data + k * tail, guest_bytes(tex.gpu + at, n, scratch), n);
+        const uint8_t* from = guest_bytes(tex.gpu + at, n, scratch);
+        if (nthreads > 1 && from != scratch.data()) pieces.push_back({s.data + k * tail, from, n});
+        else std::memcpy(s.data + k * tail, from, n);
+    }
+    if (!pieces.empty()) {
+        std::atomic<size_t> next{0};
+        const auto work = [&] {
+            for (size_t i; (i = next.fetch_add(1, std::memory_order_relaxed)) < pieces.size();)
+                std::memcpy(pieces[i].to, pieces[i].from, pieces[i].n);
+        };
+        std::vector<std::thread> pool;
+        for (uint32_t t = 1; t < std::min<size_t>(nthreads, pieces.size()); t++) pool.emplace_back(work);
+        work();
+        for (std::thread& t : pool) t.join();
     }
     const uint64_t staged = tail * layers.size();
     flush_mapped_range(s.allocation, s.offset, staged);   // (encoded blocks read by the GPU decoder, not necessarily coherent)
@@ -2516,6 +2537,14 @@ bool texture_alive(uint64_t gpu, const Texture* t, VkImage image) {
     return false;
 }
 
+KeptTexture keep_texture(const Texture* t) {
+    return t ? KeptTexture{t->gpu, destroy_gen, t->image} : KeptTexture{};
+}
+
+bool kept_texture_stands(const KeptTexture& k, const Texture* t) {
+    return t && k.image && (k.generation == destroy_gen || texture_alive(k.gpu, t, k.image));
+}
+
 uint32_t texture_epoch() {
     return epoch;
 }
@@ -2712,11 +2741,11 @@ Texture* texture_touch(Texture* tex, bool for_sampling) {
     if (tex->bc && !tex->uploaded && tex->bc_retry_frame > frame_no) return tex;
     const auto up0 = std::chrono::steady_clock::now();
     const bool up_ok = upload(*tex, partial || sparse_written ? &dirty : nullptr);
-    {   // (an upload over 15 ms: what it was, 60 of them)
+    {   // (an upload over 15 ms: what it was, 300 of them)
         const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - up0).count();
         static int slow_logged;
         if (ms > 15.0) programs_slow_upload(ms, tex->width, tex->height, tex->nvn_format);   // (RX_VK_LOG_PROGRAM_LIFE=1)
-        if (ms > 15.0 && slow_logged++ < 60) {
+        if (ms > 15.0 && slow_logged++ < 300) {
             uint64_t part = 0;
             if (partial) for (const auto& r : dirty) part += r.second - r.first;
             logf("vk: slow upload %.1f ms: #%u %#llx %ux%ux%u x%u levels %u NVN %#x%s%s, %llu of %llu KB%s", ms, tex->id,
@@ -4039,6 +4068,9 @@ void compact_step(uint64_t completed) {
         logf("vk: VRAM compaction %llu begins: the textures' blocks hold %llu MB, %llu MB of it free space",
              (unsigned long long)compact.runs, (unsigned long long)(block_bytes >> 20), (unsigned long long)(free_bytes >> 20));
     }
+    // (RX_VK_REAPER: the dead images handed to the reaper are freed before a pass opens, as they were here before: a pass VMA
+    // plans with them still in the blocks moves around them and empties fewer. A present or so later; never a wait here)
+    if (images_to_reap()) return;
     static thread_local std::vector<ImageMove> moves;
     uint64_t freed_now = 0;
     uint32_t blocks_now = 0;
@@ -4168,6 +4200,25 @@ uint64_t preset_texture_budget(uint64_t preset_mb, bool preset_applies, bool vra
 int64_t texture_readback_wait_ns() { return st_readback_wait_ns.load(std::memory_order_relaxed); }
 int64_t texture_frame_ns() { return st_texture_frame_ns.load(std::memory_order_relaxed); }
 
+/// (timelink) A finalized texture the GPU drew whose storage the game has since written over (the CPU wrote three quarters of it or more
+/// since it was finalized): its image holds nothing that memory holds on the console, and a draw that sampled it would take the
+/// memory's contents over its texels (texture_touch). Only a texture of 32 KB or more: a small one shares its pages with what the game
+/// keeps beside it, and a write there says nothing of it. The eviction pass lets such a texture go whatever the budget says.
+/// Ported from Longshot 93bc8a7f (its pull request 1462), by mooki
+bool finalized_obsolete(const Texture& t) {
+    if (!t.released || !t.gpu_written || t.gpu >= (1ull << 40) || t.guest_size < (32ull << 10)) return false;
+    static thread_local Ranges written;
+    written.clear();
+    memory_written_runs(t.guest, t.guest_size, t.release_gen, written);
+    uint64_t sum = 0;
+    for (const auto& r : written) sum += r.second - r.first;
+    return sum * 4 >= t.guest_size * 3;
+}
+/// Set by a submit the driver refused for want of memory (texture_memory_refused, vk_replay.cpp submit_give_back); texture_frame
+/// takes it: every idle staging arena goes, and the reaper's queue with them
+static std::atomic<bool> memory_refused{false};
+void texture_memory_refused() { memory_refused.store(true, std::memory_order_relaxed); }
+
 void texture_frame(uint64_t completed) {
     const TraceTimer timed{st_texture_frame_ns};   // (timeLink: the frame trace's tex_frame_ms)
     upload_frame_report();
@@ -4184,6 +4235,14 @@ void texture_frame(uint64_t completed) {
     completed_value = completed;
     frame_no++;
     drawn_writeback_frame();
+    const bool refused = memory_refused.exchange(false, std::memory_order_relaxed);   // (a submit refused for want of memory since the last)
+    if (refused) {
+        const uint64_t freed = reap_now(~0ull, true) + reap_now(~0ull, false);
+        static int told;
+        if (told++ < 16)
+            logf("vk: a submit was refused for want of memory: the idle staging arenas freed, and %llu MB of the reaper's queue",
+                 (unsigned long long)(freed >> 20));
+    }
     {   // (staging arenas the GPU is done with, beyond 256 MB of them, and any over 64 MB: freed. A scene change stages
         // hundreds of MB to over a GB (the course maps, the terrain's ASTC arrays), and that host memory was kept)
         // (timeLink: 64 on a card of 6 GB or less. On one with resizable BAR the arenas are VRAM: VMA puts a host-visible buffer the GPU
@@ -4199,9 +4258,12 @@ void texture_frame(uint64_t completed) {
             const bool idle = it->value <= completed && it->value != rec_value;
             // (and one nothing has staged into for 30 s: Kokiri Forest's gameplay stages next to nothing, and the 64 MB it kept are VRAM
             // behind the BAR. A load makes one again. RX_VK_STAGING_IDLE_S=<n>: that long, 0: kept)
-            static const int64_t idle_s = getenv("RX_VK_STAGING_IDLE_S") ? atoll(getenv("RX_VK_STAGING_IDLE_S")) : 30;
-            const bool stale = idle_s && std::chrono::steady_clock::now() - it->used_at > std::chrono::seconds(idle_s);
-            if (idle && (it->size > kArena || kept + it->size > keep || stale)) {
+            // (timeLink: with over 10 GB of VRAM allowed they are kept: upload_tune.h)
+            static const bool roomy = [] { uint64_t u = 0, a = 0; return vram_usage(&u, &a) && a > (10ull << 30); }();
+            static const int64_t idle_s = getenv("RX_VK_STAGING_IDLE_S") ? atoll(getenv("RX_VK_STAGING_IDLE_S")) : roomy ? 0 : 30;
+            const int64_t unused_ms =
+                std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - it->used_at).count();
+            if (idle && (refused || upload_tune::arena_goes({kArena, keep, roomy, idle_s * 1000}, it->size, kept, unused_ms))) {
                 destroy_buffer(it->buffer, it->allocation);
                 it = arenas.erase(it);
                 continue;
@@ -4262,10 +4324,9 @@ void texture_frame(uint64_t completed) {
             it = dead.erase(it);
             continue;
         }
-        for (VkImageView v : it->views) vkDestroyImageView(dev.device, v, nullptr);
-        destroy_image(it->image, it->allocation);
-        if (it->buffer) destroy_buffer(it->buffer, it->buffer_alloc);
-        for (VkDeviceMemory m : it->memory) vkFreeMemory(dev.device, m, nullptr);
+        // (timelink: on the reaper's thread, vk_vma.cpp; a vmaDestroyImage is a millisecond and more on NVIDIA's Windows
+        // driver, and a turn of the camera let go of many in one present)
+        destroy_image_later(it->image, it->allocation, std::move(it->views), it->buffer, it->buffer_alloc, std::move(it->memory));
         it = dead.erase(it);
     }
     pool_trim();
@@ -4275,7 +4336,10 @@ void texture_frame(uint64_t completed) {
     static uint64_t own = 0;
     if (frame_no % 10) return;
     uint64_t used = 0, allowed = 0, block_free = 0;
-    const bool known = vram_usage(&used, &allowed, &block_free);
+    bool known = vram_usage(&used, &allowed, &block_free);
+    // (timelink, RX_VK_REAPER: near the allowance the reaper's queue goes here, as all of it did before, and the count is taken
+    // again: images on their way out would read as pressure, and textures in use would be evicted for them)
+    if (known && used > allowed / 10 * 8 && images_to_reap()) reap_now(~0ull, true), known = vram_usage(&used, &allowed, &block_free);
     if (!own)   // (RX_VK_VRAM_MB, else 70% of what the driver allows the process at the first look)
         own = getenv("RX_VK_VRAM_MB") ? (uint64_t)atoi(getenv("RX_VK_VRAM_MB")) << 20
               : known                ? std::min<uint64_t>(allowed / 100 * (allowed <= (8704ull << 20) ? 45 : 70), 6144ull << 20)
@@ -4462,7 +4526,13 @@ void texture_frame(uint64_t completed) {
     // (timelink) and only what gives commit back, from the textures long unused first: vram_compact::commit_excess. With the
     // compaction off, or RX_VK_COMMIT_WHOLE=1: the whole shortfall, whatever it gives back, as before
     if (commit_near) {
-        const uint64_t over = reserve_commit - commit_free;
+        // (the blocks the textures' pool made at the start and holds for later go first, once: texture_reserve.h)
+        if (const uint64_t given = texture_held_release()) {
+            logf("vk: commit limit near: the textures' pool gives back the %llu MB of blocks it held for later",
+                 (unsigned long long)(given >> 20));
+            commit_free += given;
+        }
+        const uint64_t over = reserve_commit > commit_free ? reserve_commit - commit_free : 0;
         uint64_t pool_blocks = 0, pool_free = 0, pool_kept = 0;
         static const bool whole = env_on("RX_VK_COMMIT_WHOLE");
         const bool pooled = !whole && compact_on() && textures_pool_usage(&pool_blocks, &pool_free, &pool_kept);
@@ -4656,7 +4726,7 @@ void texture_frame(uint64_t completed) {
         (uint64_t)(getenv("RX_VK_KEEP_FINALIZED_MB") ? std::max(0, atoi(getenv("RX_VK_KEEP_FINALIZED_MB"))) : 512) << 20;
     const auto keep_finalized = [&](const Texture* tex) {
         if (!keep_finalized_max || !tex->gpu_written || !tex->released || !tex->first_written ||
-            tex->first_written != tex->last_written || tex->bytes > (4ull << 20))
+            tex->first_written != tex->last_written || tex->bytes > (4ull << 20) || finalized_obsolete(*tex))
             return false;
         const auto g = gpu_owned.find(tex->gpu);   // (its storage's range still the one the GPU drew it in)
         if (g == gpu_owned.end() || g->second.first != tex->gpu + std::max<uint64_t>(tex->guest_size, 1)) return false;
@@ -4728,11 +4798,16 @@ void texture_frame(uint64_t completed) {
         // (timeLink, RX_VK_COMPACT: the hold's pass, above. A live texture stays once the excess over its line is covered: the
         // reserve's line for one long unused, the hold's own for one unused ten seconds, and what the other rules ask (the 90%
         // rule, the budget's size, the driver's limit) for one unused as long as an eviction asks with the compaction off)
-        if (by_hold && !overwritten) {
+        // (timelink) a finalized texture whose storage the game has written over since goes, whatever the budget says: what its image
+        // held is gone from that memory on the console too, and a draw that sampled it would take the memory's contents over its
+        // texels (texture_touch). Within the budget the pass is a sweep that lets go of nothing the GPU did not draw over, and these
+        // were never drawn over by a target: the game's own writes to the memory they stood in kept every one for good (Longshot's issue 1443)
+        const bool obsolete = !overwritten && finalized_obsolete(*tex);
+        if (by_hold && !overwritten && !obsolete) {
             const uint64_t to = vram_compact::hold_target(frame_no - last, need_unused, rule_to, hold_to, evict_to);
             if (to == UINT64_MAX || vram_compact::hold_met(total_bytes, hold_live, hold_dead, to)) continue;
         }
-        if (finalized_kept && keep_finalized(tex)) {   // (above. Oldest first: beyond the cap the least recently used go)
+        if (!obsolete && finalized_kept && keep_finalized(tex)) {   // (above. Oldest first: beyond the cap the least recently used go)
             if (finalized_kept <= keep_finalized_max) continue;
             finalized_kept -= tex->bytes;
             static int logged;
@@ -4742,7 +4817,7 @@ void texture_frame(uint64_t completed) {
                      tex->height, tex->nvn_format, (unsigned long long)(frame_no - last));
         }
         if (!overwritten && tex->gpu_written && !tex->released && !evict_rendered && frame_no - last < keep_rendered) continue;
-        if (sweep && !overwritten) continue;
+        if (sweep && !overwritten && !obsolete) continue;
         // (timelink) nor a live texture the GPU drew whose texels cannot be written back into its memory (ASTC kept as BC3, sparse,
         // past the write-back's size, ...): its image is the only copy, and one made again over that storage is not uploaded (the
         // memory counts as the GPU's), so it showed whatever its new memory held: the rainbow/garbled textures that spread over play
@@ -4776,9 +4851,9 @@ void texture_frame(uint64_t completed) {
         // tiled pattern over the Deku Tree's planks and Hyrule Field's path, with a 16 GB card's textures at the 6 GB budget
         // (issue 386). RX_VK_EVICT_NO_FLUSH=1: not written back, as before)
         static const bool no_flush = env_on("RX_VK_EVICT_NO_FLUSH");
-        evict.push_back({tex, !no_flush && !overwritten && tex->gpu_written && !tex->released && flushable(*tex), shifted, overwritten});
+        evict.push_back({tex, !no_flush && !overwritten && tex->gpu_written && !tex->released && flushable(*tex), shifted, overwritten || obsolete});
         pending_bytes += tex->bytes + tex->pad;
-        if (by_hold && !overwritten) hold_live += tex->bytes + tex->pad;
+        if (by_hold && !overwritten && !obsolete) hold_live += tex->bytes + tex->pad;
     }
     {   // (timelink) nor one whose storage another image was drawn into after its own last drawing (evict_reason.h's
         // write_back_stale): its write-back puts old texels over memory that is the other image's now, and marks those pages

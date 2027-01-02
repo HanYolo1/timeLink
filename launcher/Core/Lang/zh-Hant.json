@@ -171,9 +171,8 @@
   "Keep timeLink's game settings (option.sav)": "保留 timeLink 的遊戲設定（option.sav）",
   "Backup first, to {0}": "先備份到 {0}",
   "Nothing there yet to back up.": "那裡還沒有需要備份的內容。",
-  "Close the game first.": "請先關閉遊戲。",
-  "Close the game and the emulator first.": "請先關閉遊戲和模擬器。",
-  "Close the game and {0} first.": "請先關閉遊戲和 {0}。",
+  "Close {0} first.": "請先關閉 {0}。",
+  "Nothing is replaced: there is no save there yet.": "不會取代任何內容：那裡還沒有存檔。",
   " (profile {0}…)": "（使用者設定檔 {0}…）",
   "Saves imported from {0}": "已從 {0} 匯入存檔",
   "Saves exported to {0}": "已將存檔匯出到 {0}",
@@ -812,5 +811,9 @@
   "Folders you chose elsewhere stay where they are. Taskbar pins and streaming apps need the new path from you.": "你在其他位置選擇的資料夾會留在原處。工作列釘選圖示和串流應用程式需要你自己改成新路徑。",
   "Move": "移動",
   "Moving…": "正在移動…",
-  "Move to another folder…": "移到其他資料夾…"
+  "Move to another folder…": "移到其他資料夾…",
+  "Keep texture memory reserved": "保留材質記憶體",
+  "Recommended for your GPU": "建議用於你的 GPU",
+  "Fewer stutters where new areas load on AMD cards. Uses more memory: up to 15% of your graphics card's, held in Windows' memory all session.": "在 AMD 顯示卡上進入新區域時頓挫更少。佔用更多記憶體：最多為顯示卡記憶體的 15%，整個遊戲過程中都佔用 Windows 記憶體。",
+  "Frees that memory when Windows runs low. AMD cards may stutter where new areas load.": "在 Windows 記憶體不足時釋放這部分記憶體。AMD 顯示卡在進入新區域時可能會頓挫。"
 }

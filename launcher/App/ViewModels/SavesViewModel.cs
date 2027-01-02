@@ -313,6 +313,12 @@ public sealed class SavesConfirmViewModel : ViewModelBase
     public IReadOnlyList<SlotViewModel> ToSlots => SaveViews.Slots(To.Slots);
     public bool FromEmpty => From.Slots.Count == 0;
     public bool ToEmpty => To.Slots.Count == 0;
+    /// There is no save folder on that side yet: the copy makes it, and replaces nothing
+    public bool ToNew => To.Path != null && !Directory.Exists(To.Path);
+    public bool Replaces => Problem == null && !ToNew;
+    public bool Possible => Problem == null;
+    /// (an export into a new folder has no settings there to keep)
+    public bool CanKeep => Possible && !(ToNew && Op.Mode == SaveMode.Export);
     public string FromWhere => SaveViews.Short(From.Where);
     public string ToWhere => SaveViews.Short(To.Where);
     public string? Backup { get; private set; }
@@ -323,7 +329,10 @@ public sealed class SavesConfirmViewModel : ViewModelBase
     public string Sub => Tr.F("Check what gets replaced. Nothing changes until you choose {0}.", Op.Verb);
     public string Verb => Op.Verb;
 
-    public string Replaced => Tr.F(Op.KeepSettings ? "Replaced in {0}: {1}, its account.sav." : "Replaced in {0}: {1}, its account.sav, and its game settings (option.sav).",
+    /// The box under the two sides: why the copy can't be made, or what it replaces
+    public string Notice => Problem ?? (ToNew ? Tr.T("Nothing is replaced: there is no save there yet.") : Replaced);
+
+    string Replaced => Tr.F(Op.KeepSettings ? "Replaced in {0}: {1}, its account.sav." : "Replaced in {0}: {1}, its account.sav, and its game settings (option.sav).",
                                    To.Name, To.Slots.Count == 0 ? Tr.T("nothing saved yet") : SaveText.Long(To.Slots, DateTime.Now));
 
     public string KeepLabel => Op.Mode == SaveMode.Export ? Tr.F("Keep {0}'s game settings (option.sav)", To.Name)
@@ -335,13 +344,15 @@ public sealed class SavesConfirmViewModel : ViewModelBase
         set
         {
             Op.KeepSettings = value;
-            RaiseAll(nameof(KeepSettings), nameof(Replaced));
+            RaiseAll(nameof(KeepSettings), nameof(Notice));
         }
     }
 
-    public string BackupLine => Backup != null ? Tr.F("Backup first, to {0}", ShownPath.Of(Backup)) : Problem ?? Tr.T("Nothing there yet to back up.");
-    public string CloseFirst => Op.Set == null ? Tr.T("Close the game first.")
-        : Op.Set.Display.Contains('/') ? Tr.T("Close the game and the emulator first.") : Tr.F("Close the game and {0} first.", Op.OtherName);
+    public string BackupLine => Backup != null ? Tr.F("Backup first, to {0}", ShownPath.Of(Backup)) : Tr.T("Nothing there yet to back up.");
+
+    /// The games and emulators that ran when the page opened: the copy is refused while one does (Saves.Copy looks again)
+    IReadOnlyList<string> Busy { get; set; } = Array.Empty<string>();
+    public string CloseFirst => Busy.Count > 0 ? Tr.F("Close {0} first.", string.Join(Tr.T(" and "), Busy)) : "";
 
     public Command BackCommand { get; }
     public Command RunCommand { get; }
@@ -356,10 +367,13 @@ public sealed class SavesConfirmViewModel : ViewModelBase
     void Refresh()
     {
         Problem = null;
+        Busy = Saves.Running(Service.Platform);
         SaveSide other;
         try
         {
-            var (_, found) = Saves.Locate(Op.Program, Op.Folder, Page.Env);
+            var toFolder = Op.Mode == SaveMode.Export && Op.Set == null && Op.Folder != null;
+            var found = toFolder ? new[] { Saves.ExportTarget(Op.Folder!, Op.OtherName, Page.Env, Op.Profile) }
+                : Saves.Locate(Op.Program, Op.Folder, Page.Env).Profiles;
             var p = Saves.Pick(found, Op.OtherName, Op.Profile);
             other = new SaveSide(Op.OtherName, p.Path + (found.Count > 1 ? Tr.F(" (profile {0}…)", p.Id[..Math.Min(8, p.Id.Length)]) : ""), Saves.Describe(p.Path), p.Path, true);
         }

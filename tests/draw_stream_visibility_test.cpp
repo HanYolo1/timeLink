@@ -87,6 +87,7 @@ std::map<VkCommandBuffer,int> slots;
 bool texture_uploads_recorded() { return true; }
 void gprof_submitted(int,bool) {}
 void gpu_time_end(Recording&) {}
+void host_read_barrier(VkCommandBuffer) {}
 VKAPI_ATTR VkResult VKAPI_CALL vkEndCommandBuffer(VkCommandBuffer) { return VK_SUCCESS; }
 VkSemaphore timeline{},rec_timeline{};
 uint64_t rec_seq=0;
@@ -125,6 +126,7 @@ void queue_flush_locked() {
     VkSubmitInfo2 si{VK_STRUCTURE_TYPE_SUBMIT_INFO_2};si.commandBufferInfoCount=(uint32_t)pend.cbs.size();si.pCommandBufferInfos=pend.cbs.data();
     vkQueueSubmit2(dev.queue,1,&si,VK_NULL_HANDLE);pend.cbs.clear();
 }
+VkResult submit_or_retry(const VkSubmitInfo2& si, VkFence fence) { return vkQueueSubmit2(dev.queue, 1, &si, fence); }   // (its own check: test_submit_oom.py)
 /* SUBMIT */
 struct Job { Recording* r;int inits=0;bool uploads=true; };
 void submit_segments(std::vector<Job>& jobs) {

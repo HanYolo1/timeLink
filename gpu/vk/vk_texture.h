@@ -146,6 +146,14 @@ uint64_t texture_destroy_generation();
 /// (timelink) Whether t, listed at gpu, is still that texture with that image: not destroyed since (t is only compared until
 /// it is found, so a freed one is never read). Replay thread
 bool texture_alive(uint64_t gpu, const Texture* t, VkImage image);
+/// (timelink) A texture kept for later in the frame, and whether it is still there as it was: textures of others going since
+/// (an eviction, a font's glyphs) leave it usable. t is read only once kept_texture_stands says so. Replay thread
+struct KeptTexture {
+    uint64_t gpu = 0, generation = 0;
+    VkImage image = VK_NULL_HANDLE;
+};
+KeptTexture keep_texture(const Texture* t);
+bool kept_texture_stands(const KeptTexture& k, const Texture* t);
 // (timelink, RX_VK_FRAME_TRACE: time no other column has; totals in ns, the trace takes their differences)
 int64_t texture_readback_wait_ns();   // (a read-back's submit and wait for the GPU: the write-backs before an eviction)
 int64_t texture_frame_ns();           // (texture_frame as a whole: each present's eviction, compaction and sweeps)
@@ -196,6 +204,9 @@ void release_texel_buffer_views(VkBuffer buffer);
 Texture* texture_for_present(const nvn_tex* t);
 /// Ages the cache by one present; images nothing used for a while go, after the work that last read them
 void texture_frame(uint64_t completed_value);
+/// (vk_replay.cpp submit_give_back, any thread) The driver refused a submit for want of memory: the next texture_frame frees the
+/// idle staging arenas and the reaper's queue
+void texture_memory_refused();
 void texture_released(const nvn_tex* t);
 /// (diagnostics: what guest memory holds of a texture's storage now, level by level, logged)
 void texture_log_guest(const Texture* t);

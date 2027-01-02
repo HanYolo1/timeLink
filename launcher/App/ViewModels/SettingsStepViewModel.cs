@@ -215,6 +215,25 @@ public sealed class SettingsStepViewModel : ViewModelBase, IWizardPage
         ? Tr.T("They show the launcher first: its Play button, and any update.")
         : Tr.T("They start the game straight away.");
 
+    /// Keep the textures' memory reserved (LauncherSettings.KeepTextureReserve; RX_VK_KEEP_TEXTURE_RESERVE). Windows only
+    public bool KeepReserve
+    {
+        get => s.KeepTextureReserveFor(Job.Service.Gpus);
+        set
+        {
+            s.KeepTextureReserve = value;
+            Save();
+            RaiseAll(nameof(KeepReserve), nameof(KeepReserveDesc));
+        }
+    }
+
+    /// Recommended with an AMD GPU, whatever the RAM: its Windows driver hitches where new ground loads without the reserve
+    public bool KeepReserveRecommended => Job.Service.Gpus.Contains(SystemInfo.Amd);
+
+    public string KeepReserveDesc => KeepReserve
+        ? Tr.T("Fewer stutters where new areas load on AMD cards. Uses more memory: up to 15% of your graphics card's, held in Windows' memory all session.")
+        : Tr.T("Frees that memory when Windows runs low. AMD cards may stutter where new areas load.");
+
     // ---- advanced ----
 
     public bool AdvancedOpen
@@ -282,9 +301,9 @@ public sealed class SettingsStepViewModel : ViewModelBase, IWizardPage
 
     public bool ShowEstimate => !Short;
     public string SpaceWarning => Tr.F("{0} is too full for the build. Change the game folder.", Drive);
-    // (this PC's estimate from its CPU threads: BuildForecast, measured on nightly-56; the build step then corrects it as it goes)
+    // (from this PC's earlier builds and what this one keeps of them, else its CPU threads: StageForecast; the build step corrects it as it goes)
     public string Estimate => Tr.F(s.PrepareShaders ? "{0} on this PC, shaders included" : "{0} on this PC",
-                                   Durations.About(BuildForecast.Total(download: true, s.PrepareShaders, BuildThreads(s))));
+                                   Durations.About(Job.Forecast().Total(download: true, s.PrepareShaders)));
 
     /// The threads a build may use: the Build workers setting, else the PC's
     public static int BuildThreads(LauncherSettings settings) =>

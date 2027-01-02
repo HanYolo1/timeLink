@@ -45,6 +45,18 @@ public sealed class BuildJob
     public FilesStepViewModel? Files { get; set; }
     public SettingsStepViewModel? Settings { get; set; }
 
+    /// What this build should take, by stage: from this PC's earlier builds, less what it keeps of the last one
+    public StageForecast Forecast()
+    {
+        var threads = SettingsStepViewModel.BuildThreads(Service.Settings);
+        if (Picked == null) return new StageForecast(threads);
+        var before = Service.Registry.Builds.OrderByDescending(b => b.Updated).ToList();
+        return new StageForecast(threads, BuildHistory.Load(Service.Work),
+                                 BuildStart.Look(Picked.Source, InstallDir, Service.Work, before.FirstOrDefault()?.Version == Version),
+                                 before.FirstOrDefault()?.Threads ?? SystemInfo.Threads(),
+                                 before.Select(b => b.ShadersSeconds).OfType<double>());
+    }
+
     public string Verb => Kind switch { JobKind.Update => "Update to ", JobKind.Rebuild => "Rebuild ", _ => "Build " };
     /// The start button's words: Build, Rebuild or Update to, then the version
     public string StartText => Tr.F(Kind switch { JobKind.Update => "Update to {0}", JobKind.Rebuild => "Rebuild {0}", _ => "Build {0}" }, Shown);

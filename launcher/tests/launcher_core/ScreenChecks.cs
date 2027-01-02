@@ -14,6 +14,7 @@ static partial class Program
         GameCheckChecks();
         await RunChecks();
         ClockChecks();
+        ForecastChecks();
         await ToolsSourceChecks();
         BuildsFolderChecks();
         ReplaceChecks();
@@ -251,6 +252,102 @@ static partial class Program
         c.Feed("@@stage finish Finishing");
         cc.Observe(c, TimeSpan.FromSeconds(1000));
         Require(Math.Abs(cc.Pace(c) - 1) < 1e-9 && Math.Abs(cc.SecondsLeft(c)!.Value - 66) < 1e-6, "A compile of some files is no pace either.");
+    }
+
+    static string TimesBuild(int compiled, double compile, string phases, string kind = "build") =>
+        $$"""{"when": "2026-12-27 06:00:00", "kind": "{{kind}}", "modules": 600, "compiled": {{compiled}}, "compile_seconds": {{compile}}, "phases": { {{phases}} } }""";
+
+    /// The forecast from this PC's own builds (make_game.py's build_times.json), and what a build keeps of the last one
+    static void ForecastChecks()
+    {
+        bool Near(double a, double b) => Math.Abs(a - b) < 1e-6;
+        const string stages = "\"checks\": 2.0, \"read\": 80.0, \"lift\": 72.0, \"lift: coverage\": 9.0, \"compile\": 87.0, \"finish\": 25.0";
+        var first = TimesBuild(600, 420, stages);
+        var update = TimesBuild(100, 87, stages);
+        string Times(params string[] builds) => """{"format": 1, "seconds": {"code_001.c": 12.5, "vk_main.cpp": 7.5}, "builds": [""" + string.Join(", ", builds) + "]}";
+
+        // (nothing to go by: the reference PC's times, as before)
+        foreach (var bad in new[] { "", "{not json", "[]", "{}", """{"format": 2, "builds": []}""", """{"format": 1, "builds": [3, {}], "seconds": []}""" })
+            Require(BuildHistory.Parse(bad).Builds.Count == 0 && Near(new StageForecast(24, BuildHistory.Parse(bad), new BuildStart()).Total(true, true), 825),
+                    "No record: the reference PC's forecast: " + bad);
+
+        var history = BuildHistory.Parse(Times(first, update));
+        Require(history.Builds.Count == 2 && history.Builds[0].Full && history.Builds[1].Partial && history.Builds.All(b => b.Lifted) && history.Files == 2
+                && Near(history.FileSeconds, 20), "The record read.");
+        var next = new StageForecast(16, history, new BuildStart(Objects: true, Translation: true), shaders: new[] { 340.0 });
+        Require(Near(next.Seconds("read"), 80) && Near(next.Seconds("lift"), 72) && Near(next.Seconds("compile"), 87) && Near(next.Seconds("finish"), 25)
+                && Near(next.Seconds("shaders"), 340) && Near(next.Full("compile"), 420) && next.Keeps("compile") && !next.Keeps("lift"),
+                "Another version: read and translated again, an update's usual compile, as long as this PC took.");
+        Require(Near(new StageForecast(16, history, new BuildStart()).Seconds("compile"), 420), "The compiled files let go: every file again.");
+        Require(Near(new StageForecast(16, BuildHistory.Parse(Times(first)), new BuildStart(Objects: true)).Seconds("compile"), 420),
+                "No update built here yet: no less than every file until make_game says.");
+        var again = new StageForecast(16, history, new BuildStart(ReadBefore: true, SameVersion: true, Translation: true, Objects: true));
+        Require(again.Total(false, false) < 60 && again.Keeps("read") && again.Keeps("lift"), "The same version into the same folder keeps nearly all.");
+        Require(Near(new StageForecast(16, history, new BuildStart(SameVersion: true)).Total(false, false), 80 + 72 + 420 + 25),
+                "The same version with the build files let go keeps nothing.");
+        var half = new StageForecast(8, history, new BuildStart(Objects: true), thenThreads: 16);
+        Require(Near(half.Seconds("compile"), 87 * Math.Pow(2, 0.85)) && Near(half.Seconds("lift"), 72 * Math.Pow(2, 0.85)) && Near(half.Seconds("read"), 80),
+                "Fewer threads than the last build: the threaded stages longer.");
+        // (a skipped read or translation is no measure of one; the middle of the last three)
+        var mixed = BuildHistory.Parse(Times(first, TimesBuild(40, 50, stages), TimesBuild(300, 250, stages),
+                                             TimesBuild(100, 87, "\"read\": 3.0, \"lift\": 2.0, \"finish\": 25.0", "update")));
+        var typical = new StageForecast(16, mixed, new BuildStart(Objects: true));
+        Require(Near(typical.Seconds("read"), 80) && Near(typical.Seconds("lift"), 72) && Near(typical.Seconds("compile"), 87), "The typical update.");
+        Require(Near(new StageForecast(4, BuildHistory.Parse("""{"format": 1, "seconds": {"a.c": 60, "b.c": 20}, "builds": [{"modules": 2, "compiled": 1, "compile_seconds": 30}]}"""),
+                                       new BuildStart()).Seconds("compile"), 20), "Never compiled in one go: each file's own time over the compilers.");
+
+        // (the build step: the bar's shares follow the forecast; the compile's estimate is make_game's once it says)
+        var p = new BuildProgress(download: false, shaders: true, forecast: next);
+        var clock = new BuildClock(next);
+        Require(Near(p.Stages.First(s => s.Id == "compile").Weight, 87 / 604.0), "The bar gives the compile what an update's takes.");
+        p.Feed("@@stage read x");
+        clock.Observe(p, TimeSpan.Zero);
+        Require(Near(clock.SecondsLeft(p)!.Value, 604), "At the start: this PC's own times.");
+        p.Feed("@@stage lift x");
+        clock.Observe(p, TimeSpan.FromSeconds(80));
+        p.Feed("@@stage compile x");
+        clock.Observe(p, TimeSpan.FromSeconds(152));
+        var compileStage = p.Stages.First(s => s.Id == "compile");
+        Require(Near(clock.Pace(p), 1) && Near(clock.SecondsLeft(p)!.Value, 87 + 25 + 340), "On its own times, the pace is 1.");
+        p.Feed("@@plan 400 600");
+        p.Feed("@@eta 280");
+        clock.Observe(p, TimeSpan.FromSeconds(162));
+        clock.Observe(p, TimeSpan.FromSeconds(192));
+        Require(Near(clock.Estimate(p, compileStage)!.Value, 40 + 250) && Near(clock.SecondsLeft(p)!.Value, 250 + 25 + 340),
+                "More files changed than usual: make_game's own count and times take over.");
+
+        // (expected to keep the translation, and translating after all: all of it is counted once it runs past)
+        var q = new BuildProgress(download: false, shaders: false, forecast: again);
+        var late = new BuildClock(again);
+        q.Feed("@@stage lift x");
+        late.Observe(q, TimeSpan.Zero);
+        var before = late.SecondsLeft(q)!.Value;
+        late.Observe(q, TimeSpan.FromSeconds(12));
+        Require(before < 50 && Near(late.SecondsLeft(q)!.Value - (before - 5), 72 - 12), "A translation not kept after all.");
+
+        // (what the launcher sees before the build)
+        var root = Folder("forecast");
+        var (work, game, nup) = (Path.Combine(root, "work"), Path.Combine(root, "game"), Path.Combine(root, "ゼルダ.nup"));
+        Touch(nup, "12345");
+        var source = new BuildSource.Nup(nup);
+        Require(BuildStart.Look(source, game, work, false) == new BuildStart() && BuildHistory.Load(work).Builds.Count == 0, "Nothing built yet.");
+        Touch(Path.Combine(work, "objcache", "a.o"));
+        Touch(Path.Combine(work, "sa", "gen", ".lift_key"));
+        Touch(Path.Combine(work, "build_times.json"), Times(first));
+        Touch(Path.Combine(game, ".timeLink_romfs"), "unpacked by this builder: ゼルダ.nup 5\n");
+        Directory.CreateDirectory(Path.Combine(game, "romfs"));
+        Directory.CreateDirectory(Path.Combine(game, ".timeLink_exefs"));
+        Require(BuildStart.Look(source, game, work, true) == new BuildStart(true, true, true, true) && BuildHistory.Load(work).Builds.Count == 1, "All of it kept.");
+        Touch(nup, "123456");
+        Require(!BuildStart.Look(source, game, work, true).ReadBefore && !BuildStart.Look(new BuildSource.Folders("r", "e"), game, work, true).ReadBefore,
+                "Another dump, or a folder dump, is read again.");
+
+        var file = Path.Combine(root, "builds.json");
+        var registry = BuildRegistry.Load(file);
+        var entry = registry.Add(game, "v0.6.0", "stable");
+        (entry.ShadersSeconds, entry.Threads) = (340.5, 16);
+        registry.Save();
+        Require(BuildRegistry.Load(file).Builds[0] is { ShadersSeconds: 340.5, Threads: 16 }, "The shaders' time and the threads are kept with the build.");
     }
 
     static async Task ToolsSourceChecks()

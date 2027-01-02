@@ -31,7 +31,7 @@ int main() {
     {   // (one bad window between good ones, again and again)
         Run r;
         r.presents(1, 8333333, 0);
-        for (int i = 0; i < 10; i++) r.presents(120, 8333333, 3000000), r.presents(120, 8333333, 0);
+        for (int i = 0; i < 10; i++) r.presents(60, 8333333, 3000000), r.presents(60, 8333333, 0);
         check(!r.moves, "a single bad window moves the presents");
     }
     {   // (a load without presents: the wait since the last one counts for nothing)

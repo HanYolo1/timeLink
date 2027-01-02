@@ -11,9 +11,9 @@ namespace mkwvk {
 /// How long the replay's submits waited for the queue's lock, over windows of presents
 class PresentLock {
 public:
-    static constexpr int kPresents = 120;          // (a window: a second at 120 shown a second)
+    static constexpr int kPresents = 60;           // (a window: half a second at 120 shown a second)
     static constexpr int kWindows = 2;             // (in a row: a load or a menu opening is one)
-    static constexpr int64_t kShare = 8;           // (an eighth of the time: 2 ms of a 60 fps frame)
+    static constexpr int64_t kShare = 16;          // (a sixteenth of the time: 1 ms of a 60 fps frame)
     static constexpr int64_t kWindowMost = 10000000000ll;   // (longer: the game was not showing frames, nothing learned)
 
     /// A present made at `now` (ns), the submits having waited `waited` ns in all so far: true once, when the presents are to move

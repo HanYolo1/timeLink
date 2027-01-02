@@ -65,6 +65,7 @@ HOOKSHOT = Program("hookshot", "Hookshot", {"linux": ["{data}/hookshot"],
                                             "windows": ["{home}/Games/Hookshot", "{home}/Games/Hookshot/*"]},
                    ["hookshot"], [])
 OTHERS = [HOOKSHOT] + EMULATORS   # (what import and export take by name)
+NEW_EXPORT = "timeLink save"   # (the folder export --to makes in a folder that holds no save)
 FOLDER = Program("folder", "the folder", {"linux": [], "windows": []}, [], [])
 
 # Where the save folders sit under a data folder. "<id>" is one folder per user profile (its name is the id shown).
@@ -134,9 +135,26 @@ def walk(root, parts, key):
             yield from walk(os.path.join(root, n), parts[1:], key)
 
 
+def in_save_work(path):
+    """path is in timeLink's working copy of a save (save-work beside save, host/nn_fs.c): never a save to copy."""
+    return any(part.lower() == "save-work" for name in (os.path.abspath(path), os.path.realpath(path))
+               for part in name.replace("\\", "/").split("/"))
+
+
+def pending_journal(save):
+    """The journal of a save timeLink was still putting in place when it was stopped (save-work/<user id>.journal,
+    host/nn_fs.c): the next start finishes it, over whatever is in the save folder then."""
+    norm = os.path.abspath(save)
+    parent = os.path.dirname(norm)
+    journal = os.path.join(os.path.dirname(parent), "save-work", os.path.basename(norm) + ".journal")
+    return journal if os.path.basename(parent).lower() == "save" and os.path.lexists(journal) else None
+
+
 def find_saves(root):
     """The game's save folders under root, as {profile id: path}; root may be the save folder itself."""
     norm = os.path.normpath(os.path.abspath(root))
+    if in_save_work(norm):
+        return {}
     title_folder = os.path.basename(norm).upper() == TITLE
     if is_save_folder(norm) or title_folder and "0" not in subdirs(norm):
         key = norm
@@ -194,6 +212,20 @@ def new_save_folder(program, override):
     return os.path.join(root, "user", "save", USER_ID) if os.path.isdir(root) else None
 
 
+def takes_new_save(folder):
+    """A plain folder, where export --to may make a save of its own. Not an emulator's data folder (the save has to go where
+    the emulator looks, which it makes itself) and not a folder inside a save."""
+    at = os.path.realpath(folder)
+    if any(next(walk(at, p, ""), None) for p in (("nand",), ("user", "nand"), ("profile", "save"))):
+        return False
+    while True:
+        if is_save_folder(at) or os.path.basename(at).lower() == "nand":
+            return False
+        if os.path.dirname(at) == at:
+            return True
+        at = os.path.dirname(at)
+
+
 def pick(found, name, flag, wanted=None):
     if wanted is not None:
         for k, v in found.items():
@@ -207,7 +239,10 @@ def pick(found, name, flag, wanted=None):
 
 
 def side(program, override, flag, wanted, target):
-    """The save folder of one side. The target of a copy into timeLink or Hookshot may have no save yet: new_save_folder."""
+    """The save folder of one side. The target of a copy into timeLink or Hookshot may have no save yet (new_save_folder), and
+    so may a plain folder: its save is made in a folder of its own there, NEW_EXPORT, so nothing else in it is touched."""
+    if target and program is FOLDER and os.path.isdir(override) and not find_saves(override) and takes_new_save(override):
+        return os.path.join(os.path.abspath(override), NEW_EXPORT)
     try:
         found = locate(program, override, flag)[1]
     except Fail:
@@ -372,6 +407,12 @@ def save_problems(path):
 
 
 def copy_saves(src, dst, backup, keep_settings, dry_run):
+    for path in (src, dst):
+        if in_save_work(path):
+            raise Fail("save-work is a working copy: copy only the committed save/ folder")
+        journal = pending_journal(path)
+        if journal:
+            raise Fail("a save commit is waiting in %s: start timeLink and quit it from the game before copying" % journal)
     target_path = os.path.normcase(os.path.realpath(dst))
     backup_path = os.path.normcase(os.path.realpath(backup))
     try:

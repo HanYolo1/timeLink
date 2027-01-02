@@ -165,11 +165,28 @@ public static class Saves
         }
     }
 
+    /// oot_saves.in_save_work: path is in timeLink's working copy of a save (save-work beside save, host/nn_fs.c): the game makes
+    /// it again at each start, so it is no save to copy
+    static bool InSaveWork(string path) =>
+        new[] { System.IO.Path.GetFullPath(path), Real(path) }
+            .Any(p => p.Split(System.IO.Path.DirectorySeparatorChar, System.IO.Path.AltDirectorySeparatorChar).Contains("save-work", StringComparer.OrdinalIgnoreCase));
+
+    /// oot_saves.pending_journal: the journal of a save timeLink was still putting in place when it was stopped
+    /// (save-work/&lt;user id&gt;.journal, host/nn_fs.c): the next start finishes it, over whatever is in the save folder then
+    public static string? PendingJournal(string save)
+    {
+        var full = System.IO.Path.TrimEndingDirectorySeparator(System.IO.Path.GetFullPath(save));
+        if (!Base(Up(full)).Equals("save", StringComparison.OrdinalIgnoreCase)) return null;
+        var journal = System.IO.Path.Combine(Up(Up(full)), "save-work", Base(full) + ".journal");
+        return System.IO.Path.Exists(journal) ? journal : null;
+    }
+
     /// oot_saves.find_saves: the game's save folders under root, one per profile id, in the order found; root may be the save
     /// folder itself
     public static IReadOnlyList<SaveProfile> Find(string root)
     {
         var norm = System.IO.Path.TrimEndingDirectorySeparator(System.IO.Path.GetFullPath(root));
+        if (InSaveWork(norm)) return Array.Empty<SaveProfile>();
         var titleFolder = Base(norm).ToUpperInvariant() == Title;
         if (IsSaveFolder(norm) || (titleFolder && !Subdirs(norm).Contains("0")))
         {
@@ -221,6 +238,31 @@ public static class Saves
             if (Directory.Exists(d) && Find(d) is { Count: > 0 } found) return (d, found);
         throw new SaveFailure($"No {program.Display} save found (looked in {(tried.Count > 0 ? string.Join(", ", tried) : "no default folder")}): " +
                               $"start the game in {program.Display} once and save, or choose its folder.");
+    }
+
+    /// The folder an export makes in a chosen folder that holds no save (oot_saves.NEW_EXPORT)
+    public const string NewExport = "timeLink save";
+
+    /// oot_saves.takes_new_save: a plain folder, where an export may make a save of its own. Not an emulator's data folder (the
+    /// save has to go where the emulator looks, which it makes itself) and not a folder inside a save
+    static bool TakesNewSave(string folder)
+    {
+        var at = Real(folder);
+        if (new[] { new[] { "nand" }, new[] { "user", "nand" }, new[] { "profile", "save" } }.Any(p => Walk(at, p, "").Any())) return false;
+        for (; ; at = Up(at))
+        {
+            if (IsSaveFolder(at) || Base(at).Equals("nand", StringComparison.OrdinalIgnoreCase)) return false;
+            if (Up(at) == at) return true;
+        }
+    }
+
+    /// oot_saves.side, for an export into a chosen folder: the save it holds, or a new folder in it when it holds none, so that
+    /// nothing else there is touched (Find finds it there again, for the next export or an import)
+    public static SaveProfile ExportTarget(string folder, string name, SaveEnvironment env, string? profile = null)
+    {
+        if (Directory.Exists(folder) && Find(folder).Count == 0 && TakesNewSave(folder))
+            return new SaveProfile(NewExport, System.IO.Path.Combine(System.IO.Path.GetFullPath(folder), NewExport));
+        return Pick(Locate(Folder, folder, env).Profiles, name, profile);
     }
 
     /// oot_saves.pick: the one profile, or the one asked for; several and none asked for is an error that lists them
@@ -470,6 +512,12 @@ public static class Saves
         // (a copy cut short between its two renames, the PC off: dst waits beside itself, and goes back first)
         if (!dryRun && !Directory.Exists(dst) && Beside(System.IO.Path.GetFullPath(dst)).Aside is var left && Directory.Exists(left))
             Directory.Move(left, System.IO.Path.GetFullPath(dst));
+        foreach (var side in new[] { src, dst })
+        {
+            if (InSaveWork(side)) throw new SaveFailure($"{side} is the game's working copy: choose the save folder beside it.");
+            if (PendingJournal(side) is { } journal)
+                throw new SaveFailure($"timeLink was stopped while it put a save in place ({journal}): start it and quit it from the game, then copy.");
+        }
         if (!force)
             foreach (var side in new[] { src, dst })
                 if (PendingCommit(side) is { } tx)
@@ -569,14 +617,14 @@ public static class Saves
 
     /// Import (an emulator's save into timeLink) and export (timeLink's save into an emulator), as oot_saves.run picks the two sides:
     /// timeLink's one profile, the emulator's (profile: when it has several); folder: the emulator's folder instead of where it is
-    /// looked for (a portable user folder, NX2navi's game folder, any folder holding a save)
+    /// looked for (a portable user folder, NX2navi's game folder, any folder holding a save; an export also takes a folder with none)
     public static SaveCopy ImportExport(bool import, SaveProgram other, string? folder, SaveEnvironment env, string? profile = null,
                                         bool keepSettings = false, bool dryRun = false, bool force = false, string? backupRoot = null,
                                         Func<IReadOnlyList<string>>? running = null, Func<DateTime>? now = null)
     {
         var build = Shared(env);
-        var em = Locate(other, folder, env).Profiles;
-        var emulator = Pick(em, other.Display, profile);
+        var emulator = !import && other == Folder && folder != null ? ExportTarget(folder, other.Display, env, profile)
+            : Pick(Locate(other, folder, env).Profiles, other.Display, profile);
         if (!import && !build.Found) throw new SaveFailure((build.Problem ?? "No timeLink save found.") + " Start timeLink once and save first.");
         var hs = import ? ImportTarget(env) : Pick(build.Profiles, "timeLink").Path;
         var (src, dst) = import ? (emulator.Path, hs) : (hs, emulator.Path);
@@ -642,6 +690,8 @@ public static class Saves
                                       && !Inside(sharedReal, Real(System.IO.Path.Combine(u, "save"))) && !Inside(Real(System.IO.Path.Combine(u, "save")), sharedReal))
                           .ToList();
         if (old.Count == 0) return null;
+        // (a save cut short while it was put in place: its journal belongs with its folder, so the game finishes it there first)
+        if (old.Append(shared).Any(u => Subdirs(System.IO.Path.Combine(u, "save")).Any(id => PendingJournal(System.IO.Path.Combine(u, "save", id)) != null))) return null;
         if ((running ?? (() => Running(Platforms.Current)))().Any(n => n.Contains(timeLink.Display, StringComparison.Ordinal))) return null;
 
         // (a gather cut short between its two renames, the PC off: the shared save waits beside itself, and goes back first)
