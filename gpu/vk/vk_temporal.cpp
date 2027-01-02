@@ -1586,7 +1586,10 @@ bool temporal_upscale(VkCommandBuffer cmd, uint64_t key, bool known, Texture* in
         logf("vk: upscaler: the scene's camera: near %.3f, far %.1f, vertical field of view %.1f degrees", cam.near_z,
              cam.far_z, cam.fov_y * 57.29578f);
     }
-    if (!engine.e->evaluate(cmd, f)) {
+    const bool timed = gpu_upscaler_begin(cmd);
+    const bool evaluated = engine.e->evaluate(cmd, f);
+    if (timed) gpu_upscaler_end(cmd);
+    if (!evaluated) {
         if (engine.e->retry) {   // (timeLink: this frame only, TemporalEngine::retry; a new history next)
             s.last_frame = 0;
             return fail("its evaluation failed this frame");

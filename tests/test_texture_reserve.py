@@ -99,6 +99,7 @@ using VmaPool = PoolTag*;
 struct VmaAllocationCreateInfo { int flags{}, usage{}, requiredFlags{}; VmaPool pool{}; };
 struct VkMemoryRequirements { uint64_t size{}, alignment{}; uint32_t memoryTypeBits{}; };
 struct VkImageCreateInfo { struct { uint32_t width, height, depth; } extent{}; int format{}; };
+struct MakeTimer { MakeTimer() {} ~MakeTimer() {} };   // (its time, counted there for the log)
 struct Alloc { int block; uint64_t size; bool in_pool; };
 using VmaAllocation = Alloc*;
 struct ImageTag {};
@@ -223,13 +224,11 @@ def check_wiring(vma, tex):
          ["pool == texture_pool ? texture_held.count() : 0", "of the blocks held for later"])
     if "minBlockCount" in block(vma, "VmaPool textures_pool() {"):
         raise SystemExit("FAIL: the textures' pool has a minimum again: VMA keeps those blocks for the whole run")
-    rule = tex[tex.index("const uint64_t reserve = commit_reserve();"):]
+    rule = tex[tex.index("    if (commit_near) {"):]
     rule = rule[:rule.index("// (timelink) the 90% rule")]
     need("vk_texture.cpp: the commit rule", rule,
-         ["const bool headroom_known = reserve && commit_headroom(&commit_free);",
-          "if (texture_reserve::give_back(headroom_known, commit_free, reserve)) {",
-          "if (const uint64_t given = texture_held_release())"])
-    if rule.index("texture_held_release()") > rule.index("const uint64_t over = reserve - commit_free;"):
+         ["if (const uint64_t given = texture_held_release())", "commit_free += given;"])
+    if rule.index("texture_held_release()") > rule.index("const uint64_t over = reserve_commit > commit_free"):
         raise SystemExit("FAIL: the commit rule cuts the textures' budget before it gives the held blocks back")
 
 

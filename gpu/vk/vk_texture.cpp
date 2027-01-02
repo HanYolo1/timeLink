@@ -55,6 +55,7 @@
 #include "vram_compact.h"
 #include "texture_reserve.h"
 #include "evict_reason.h"
+#include "upload_tune.h"
 #include "keep_rendered.h"
 #include "target_overlap.h"
 #include "host_shaders/block_linear_unswizzle_2d_comp_spv.h"
@@ -1044,11 +1045,29 @@ bool upload_astc_gpu(Texture& tex, uint64_t total, const Ranges* dirty) {
         return false;
     }
     std::vector<uint8_t> scratch;
+    // (timeLink: a big array's layers on several threads: the terrain's two of 56 MB took 17 to 38 ms of the render thread each as an
+    // area came in. Only what is read in place: a layer gathered into the scratch is copied before the next one takes it)
+    const uint32_t nthreads = upload_tune::copy_threads(tail * layers.size(), std::thread::hardware_concurrency());
+    struct Piece { uint8_t* to; const uint8_t* from; uint64_t n; };
+    std::vector<Piece> pieces;
     for (size_t k = 0; k < layers.size(); k++) {
         const uint64_t at = (uint64_t)layers[k] * layer_size + tail0;
         if (at >= total) continue;
         const uint64_t n = std::min(tail, total - at);
-        std::memcpy(s.data + k * tail, guest_bytes(tex.gpu + at, n, scratch), n);
+        const uint8_t* from = guest_bytes(tex.gpu + at, n, scratch);
+        if (nthreads > 1 && from != scratch.data()) pieces.push_back({s.data + k * tail, from, n});
+        else std::memcpy(s.data + k * tail, from, n);
+    }
+    if (!pieces.empty()) {
+        std::atomic<size_t> next{0};
+        const auto work = [&] {
+            for (size_t i; (i = next.fetch_add(1, std::memory_order_relaxed)) < pieces.size();)
+                std::memcpy(pieces[i].to, pieces[i].from, pieces[i].n);
+        };
+        std::vector<std::thread> pool;
+        for (uint32_t t = 1; t < std::min<size_t>(nthreads, pieces.size()); t++) pool.emplace_back(work);
+        work();
+        for (std::thread& t : pool) t.join();
     }
     const uint64_t staged = tail * layers.size();
     flush_mapped_range(s.allocation, s.offset, staged);   // (encoded blocks read by the GPU decoder, not necessarily coherent)
@@ -2722,11 +2741,11 @@ Texture* texture_touch(Texture* tex, bool for_sampling) {
     if (tex->bc && !tex->uploaded && tex->bc_retry_frame > frame_no) return tex;
     const auto up0 = std::chrono::steady_clock::now();
     const bool up_ok = upload(*tex, partial || sparse_written ? &dirty : nullptr);
-    {   // (an upload over 15 ms: what it was, 60 of them)
+    {   // (an upload over 15 ms: what it was, 300 of them)
         const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - up0).count();
         static int slow_logged;
         if (ms > 15.0) programs_slow_upload(ms, tex->width, tex->height, tex->nvn_format);   // (RX_VK_LOG_PROGRAM_LIFE=1)
-        if (ms > 15.0 && slow_logged++ < 60) {
+        if (ms > 15.0 && slow_logged++ < 300) {
             uint64_t part = 0;
             if (partial) for (const auto& r : dirty) part += r.second - r.first;
             logf("vk: slow upload %.1f ms: #%u %#llx %ux%ux%u x%u levels %u NVN %#x%s%s, %llu of %llu KB%s", ms, tex->id,
@@ -4239,9 +4258,12 @@ void texture_frame(uint64_t completed) {
             const bool idle = it->value <= completed && it->value != rec_value;
             // (and one nothing has staged into for 30 s: Kokiri Forest's gameplay stages next to nothing, and the 64 MB it kept are VRAM
             // behind the BAR. A load makes one again. RX_VK_STAGING_IDLE_S=<n>: that long, 0: kept)
-            static const int64_t idle_s = getenv("RX_VK_STAGING_IDLE_S") ? atoll(getenv("RX_VK_STAGING_IDLE_S")) : 30;
-            const bool stale = idle_s && std::chrono::steady_clock::now() - it->used_at > std::chrono::seconds(idle_s);
-            if (idle && (it->size > kArena || kept + it->size > keep || stale || refused)) {
+            // (timeLink: with over 10 GB of VRAM allowed they are kept: upload_tune.h)
+            static const bool roomy = [] { uint64_t u = 0, a = 0; return vram_usage(&u, &a) && a > (10ull << 30); }();
+            static const int64_t idle_s = getenv("RX_VK_STAGING_IDLE_S") ? atoll(getenv("RX_VK_STAGING_IDLE_S")) : roomy ? 0 : 30;
+            const int64_t unused_ms =
+                std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - it->used_at).count();
+            if (idle && (refused || upload_tune::arena_goes({kArena, keep, roomy, idle_s * 1000}, it->size, kept, unused_ms))) {
                 destroy_buffer(it->buffer, it->allocation);
                 it = arenas.erase(it);
                 continue;
@@ -4426,7 +4448,10 @@ void texture_frame(uint64_t completed) {
     }
     const uint64_t pressure = by_blocks ? used : used - std::min(used, reclaim);
     pool_pressed = known && pressure > allowed / 10 * 9;   // (the target pool given back meanwhile)
-    compact.pressed = known && vram_compact::pressed(used, allowed);   // (timeLink, RX_VK_COMPACT: by the driver's own count)
+    uint64_t commit_free = 0;   // (Windows' commit limit: the rule below)
+    const uint64_t reserve_commit = commit_reserve();
+    const bool commit_near = reserve_commit && commit_headroom(&commit_free) && commit_free < reserve_commit;
+    compact.pressed = (known && vram_compact::pressed(used, allowed)) || commit_near;   // (timeLink, RX_VK_COMPACT: by the driver's own count)
     const uint64_t size_budget = budget;   // (the budget as a size, before the rules that take an excess off it: rule_target)
     if (known && pressure > allowed / 10 * 9) {
         const uint64_t over = pressure - allowed / 10 * 9;
@@ -4498,27 +4523,34 @@ void texture_frame(uint64_t completed) {
     // 33.9 GB of its own, a guest commit failed while an area loaded, and the game's next write there crashed it. Below the reserve
     // the shortfall comes off the textures' budget, as the driver's limit's excess does above; the eviction and the compaction
     // then give blocks back. RX_VK_COMMIT_RESERVE_MB=<MB> (default 2560; 0: off)
-    {
-        uint64_t commit_free = 0;
-        const uint64_t reserve = commit_reserve();
-        const bool headroom_known = reserve && commit_headroom(&commit_free);
-        if (texture_reserve::give_back(headroom_known, commit_free, reserve)) {
-            // (and the blocks the textures' pool made at the start and holds for later: empty, and charged to the commit all the
-            // same. Given back once, before the budget asks the textures for anything: texture_reserve.h)
-            if (const uint64_t given = texture_held_release())
-                logf("vk: commit limit near: the textures' pool gives back the %llu MB of blocks it held for later",
-                     (unsigned long long)(given >> 20));
-            const uint64_t over = reserve - commit_free;
-            budget = std::min(budget, total_bytes > over ? total_bytes - over : 0);
-            rule_budget = std::min(rule_budget, total_bytes > over ? total_bytes - over : 0);
-            static uint64_t said_at;
-            if (!said_at || frame_no - said_at >= 600) {
-                said_at = frame_no;
-                logf("vk: commit limit near: %llu MB of commit left (reserve %llu MB); the textures' budget down to %llu MB of "
-                     "their %llu MB (RX_VK_COMMIT_RESERVE_MB)", (unsigned long long)(commit_free >> 20),
-                     (unsigned long long)(reserve >> 20), (unsigned long long)(budget >> 20),
-                     (unsigned long long)(total_bytes >> 20));
-            }
+    // (timelink) and only what gives commit back, from the textures long unused first: vram_compact::commit_excess. With the
+    // compaction off, or RX_VK_COMMIT_WHOLE=1: the whole shortfall, whatever it gives back, as before
+    if (commit_near) {
+        // (the blocks the textures' pool made at the start and holds for later go first, once: texture_reserve.h)
+        if (const uint64_t given = texture_held_release()) {
+            logf("vk: commit limit near: the textures' pool gives back the %llu MB of blocks it held for later",
+                 (unsigned long long)(given >> 20));
+            commit_free += given;
+        }
+        const uint64_t over = reserve_commit > commit_free ? reserve_commit - commit_free : 0;
+        uint64_t pool_blocks = 0, pool_free = 0, pool_kept = 0;
+        static const bool whole = env_on("RX_VK_COMMIT_WHOLE");
+        const bool pooled = !whole && compact_on() && textures_pool_usage(&pool_blocks, &pool_free, &pool_kept);
+        const uint64_t excess = pooled ? vram_compact::commit_excess(over, pool_blocks, pool_free, pool_kept) : over;
+        if (excess) {
+            const uint64_t to = total_bytes > excess ? total_bytes - excess : 0;
+            if (pooled && to < budget) evict_to = to;   // (the excess alone, not an eighth of the cache more: a hold's pass)
+            budget = std::min(budget, to);
+            if (!pooled || vram_compact::commit_short(commit_free, reserve_commit)) rule_budget = std::min(rule_budget, to);
+        }
+        static uint64_t said_at;
+        if (!said_at || frame_no - said_at >= 600) {
+            said_at = frame_no;
+            logf("vk: commit limit near: %llu MB of commit left (reserve %llu MB); the textures give up %llu MB of their %llu MB "
+                 "(their pool: %llu MB of blocks, %llu MB free in them, %llu MB kept; RX_VK_COMMIT_RESERVE_MB)",
+                 (unsigned long long)(commit_free >> 20), (unsigned long long)(reserve_commit >> 20),
+                 (unsigned long long)(excess >> 20), (unsigned long long)(total_bytes >> 20), (unsigned long long)(pool_blocks >> 20),
+                 (unsigned long long)(pool_free >> 20), (unsigned long long)(pool_kept >> 20));
         }
     }
     // (timelink) the 90% rule and the driver's limit let go of their excess, not of an eighth of the cache: vram_compact.h.

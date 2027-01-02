@@ -11,10 +11,10 @@
 #include <chrono>
 #include <condition_variable>
 #include <cstdio>
+#include <string>
 #include <cstdlib>
 #include <deque>
 #include <mutex>
-#include <string>
 #include <thread>
 #include <vector>
 
@@ -281,7 +281,20 @@ bool image_compact_pass_end(uint64_t* freed_bytes, uint32_t* freed_blocks) {
     return more || compact_over(freed_bytes, freed_blocks);
 }
 
+// (timeLink) The time spent making images and buffers with their memory: a new block is the driver's to find and clear, and the render
+// thread waits for it while an area loads. The slow submits' lines say how much of them it was (vk_replay.cpp SlowWatch)
+std::atomic<int64_t> memory_make_ns{0};
+namespace {
+struct MakeTimer {
+    std::chrono::steady_clock::time_point t0 = std::chrono::steady_clock::now();
+    ~MakeTimer() {
+        memory_make_ns.fetch_add(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - t0).count(),
+                                 std::memory_order_relaxed);
+    }
+};
+}  // namespace
 bool create_image(const VkImageCreateInfo& ci, VkImage& image, VmaAllocation& allocation, bool dedicated, bool target, bool textures) {
+    const MakeTimer timer;
     VmaAllocationCreateInfo ai{};
     ai.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
     // (in VRAM or not at all: an image VMA puts in system memory when VRAM is full is read over PCIe every frame,
@@ -535,6 +548,7 @@ static bool buffer_budget_on() {
 }
 bool create_buffer(uint64_t size, VkBufferUsageFlags usage, bool host_visible, VkBuffer& buffer,
                    VmaAllocation& allocation, void** mapped, bool dedicated) {
+    const MakeTimer timer;
     VkBufferCreateInfo bi{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
     bi.size = size;
     bi.usage = usage;

@@ -102,6 +102,7 @@ static VkResult vmaCreateBuffer(void*, const VkBufferCreateInfo* bi, const VmaAl
     return VK_ERROR_OUT_OF_DEVICE_MEMORY;
 }
 
+struct MakeTimer { MakeTimer() {} ~MakeTimer() {} };   // (its time, counted there for the log)
 /* CREATE_BUFFER */
 
 static int failures = 0;
@@ -438,7 +439,7 @@ def check_source():
         problems.append("texture_frame takes the refusal before its look at the staging arenas")
     else:
         taken = frame[took:]
-        for part in ("stale || refused", "reap_now(~0ull, true)", "reap_now(~0ull, false)"):
+        for part in ("refused || upload_tune::arena_goes(", "reap_now(~0ull, true)", "reap_now(~0ull, false)"):
             if part not in taken:
                 problems.append("texture_frame after a refusal: %s" % part)
     vma = (VK / "vk_vma.cpp").read_text(encoding="utf-8")

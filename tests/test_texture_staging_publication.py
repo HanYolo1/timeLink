@@ -50,6 +50,7 @@ def main():
     assert cpu.index("for (std::thread& t : pool) t.join();") < start < cpu.index("vkCmdCopyBufferToImage(upload_cmd(), buffer, tex.image", start)
     actual += "\nvoid cpu_slice(Staging st, uint64_t out_bytes) {\n" + cpu[start:end] + "\n}\n"
     fixture = (ROOT / "tests/texture_staging_publication_test.cpp").read_text(encoding="utf-8").replace("/* ACTUAL */", actual)
+    fixture = f'#include <atomic>\n#include <thread>\n#include "{(ROOT / "gpu/vk/upload_tune.h").as_posix()}"\n' + fixture
     with tempfile.TemporaryDirectory(prefix="texture-staging-") as temp:
         cpp, exe = Path(temp) / "fixture.cpp", Path(temp) / "fixture.exe"
         cpp.write_text(fixture, encoding="utf-8")

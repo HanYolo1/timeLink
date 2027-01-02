@@ -109,6 +109,9 @@ struct Device {
     bool present_queue_supported = false;
     std::mutex present_queue_mu;
     uint32_t present_family = 0;   // (present_queue's family, the swapchain's images shared with it)
+    // (present_queue is a second queue of the replay's family, taken only while the submits wait for the presents under frame
+    // generation: present_lock.h. false: a compute family's, RX_VK_PRESENT_QUEUE=1, every present's)
+    bool present_queue_learned = false;
     // (timelink) the presenter thread's own queue (vk_replay.cpp, RX_VK_PRESENT_THREAD=0: none): a second queue of the replay's
     // family where it has one, else a queue of a compute family; no other thread submits or presents on it, so the presents never
     // take the replay's lock. VK_NULL_HANDLE, or a family that cannot present to the window: the presents stay on the game's
@@ -346,6 +349,7 @@ bool has_stencil(VkFormat f);
 // device memory (vk_vma.cpp, Vulkan Memory Allocator)
 bool vma_init(PFN_vkGetInstanceProcAddr gipa);
 /// (textures: from the textures' own pool, the one image_compact_* moves allocations in: vk_texture.cpp's compaction)
+extern std::atomic<int64_t> memory_make_ns;   // (vk_vma.cpp: making images and buffers with their memory, ns in all)
 bool create_image(const VkImageCreateInfo& ci, VkImage& image, VmaAllocation& allocation, bool dedicated = false, bool target = false,
                   bool textures = false);
 // (timelink) the textures' pool compacted: VMA's defragmentation, a pass at a time (vk_texture.cpp's compact_step)
@@ -423,6 +427,11 @@ bool swapchain_made_ready();   // (vk_replay.cpp: and so the swapchain can be de
 int swapchain_framegen();   // (vk_main.cpp: frame generation's fixed multiplier as the swapchain is made for it, 0 none)
 /// (timelink) present_image's frame slots (vk_replay.cpp frames[]), at most; ImGui keeps one more vertex buffer (vk_imgui.cpp)
 constexpr int kPresentSlotsMax = 8;
+/// (timelink, vk_replay.cpp) The upscaler's evaluation in a recording's command buffer, timed for the log (gpu_split.h); false: not
+bool gpu_upscaler_begin(VkCommandBuffer cmd);
+void gpu_upscaler_end(VkCommandBuffer cmd);
+/// (timelink, vk_gpu_state.cpp) The NVIDIA card's clocks and load now, a log line from a worker thread
+void gpu_state_log();
 int present_slots_for(int framegen, bool two_sets);   // (vk_replay.cpp: the slots present_image uses; create_swapchain's)
 bool swapchain_dlssg();     // (vk_main.cpp: and DLSS-G makes its sets: V-Sync Auto's FIFO)
 void retire_swapchain();   // (dev.present_mu held)
