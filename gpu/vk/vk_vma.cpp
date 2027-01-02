@@ -306,7 +306,7 @@ bool create_image(const VkImageCreateInfo& ci, VkImage& image, VmaAllocation& al
     // (in VRAM or not at all: an image VMA puts in system memory when VRAM is full is read over PCIe every frame,
     // and takes the RAM the game and everything else on the machine need)
     ai.requiredFlags = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT;
-    ai.priority = textures ? memory_priority::kDefault : memory_priority::kTargets;   // (for memory of its own: a pool has its own)
+    ai.priority = (textures || (dedicated && !target)) ? memory_priority::kDefault : memory_priority::kTargets;   // (for memory of its own: a pool has its own)
     if (dev.memory_budget) ai.flags = VMA_ALLOCATION_CREATE_WITHIN_BUDGET_BIT;
     if (dedicated) {   // (a memory object of its own, which freeing gives back whole: a pool's block is kept by VMA when it empties)
         VmaAllocationCreateInfo dai = ai;

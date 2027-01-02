@@ -43,6 +43,7 @@ class MemoryPriorityTests(unittest.TestCase):
     def test_render_targets_stay_longest_and_the_rest_keeps_vulkans_default(self):
         value = {k: float(v) for k, v in re.findall(r"constexpr float (k\w+) = ([\d.]+)f;", self.rule)}
         self.assertEqual(value, {"kTargets": 1.0, "kDefault": 0.5})
+        self.assertIn("(textures || (dedicated && !target)) ? memory_priority::kDefault : memory_priority::kTargets", self.vma)
 
     def test_the_feature_is_asked_for_checked_and_has_a_switch(self):
         self.assertIn('getenv("RX_VK_MEMORY_PRIORITY")', self.main)
