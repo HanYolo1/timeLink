@@ -161,7 +161,7 @@ public sealed class BuildStepViewModel : ViewModelBase, IWizardPage
         var s = job.Service.Settings;
         var file = job.Picked!;
         var request = new BuildRequest(file.Source, job.InstallDir, s.Language, job.Service.Work, s.BuildWorkers, s.MemoryGb, s.PrepareShaders,
-                                       s.Dlss, s.DlssLicense, s.Fsr, job.Main.Linux ? s.FsrLinuxNotice : s.FsrLicense);
+                                       s.Dlss, s.DlssLicense, s.Fsr, job.Main.Linux ? s.FsrLinuxNotice : s.FsrLicense, s.UseHotCode);
         MakeGameCommand command;
         try
         {

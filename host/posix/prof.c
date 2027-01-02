@@ -219,6 +219,13 @@ static int sample_one(int tid, uintptr_t *pcs, int max) {
     return n;
 }
 
+/* (host/hot_record.c: one sampler thread at a time takes samples, so not together with the HOS_ ones) */
+int hos_sample_thread(int tid, uintptr_t *pcs, int max);
+int hos_sample_thread(int tid, uintptr_t *pcs, int max) {
+    sampling_init();
+    return sample_one(tid, pcs, max);
+}
+
 /* a code address as module + offset: the module's file name and load base (dladdr) */
 typedef struct { uintptr_t base; char name[64]; } Module;
 static Module mods[64];

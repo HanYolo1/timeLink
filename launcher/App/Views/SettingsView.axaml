@@ -102,6 +102,10 @@
         <CheckBox Classes="tick" Content="{c:T 'Check for updates when the launcher starts'}" IsChecked="{Binding CheckUpdates}"/>
         <CheckBox Classes="tick" Content="{c:T 'Show on the home when a nightly is available (untested)'}" IsChecked="{Binding ShowNightlies}"/>
         <CheckBox Classes="tick" Content="{c:T 'Shortcuts open the launcher instead of starting the game'}" IsChecked="{Binding ShortcutsOpenLauncher}"/>
+        <TextBlock Classes="label" Text="{c:T 'FASTER GAME CODE'}"/>
+        <CheckBox Classes="tick" Content="{c:T 'Record which game code runs most while I play'}" IsChecked="{Binding RecordHotCode}"/>
+        <CheckBox Classes="tick" Content="{c:T 'Use the recording in new builds (they take longer)'}" IsChecked="{Binding UseHotCode}"/>
+        <TextBlock Classes="hint" Text="{Binding HotCodeHint}"/>
       </StackPanel>
     </ScrollViewer>
   </DockPanel>

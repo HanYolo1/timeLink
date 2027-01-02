@@ -147,7 +147,7 @@ next time it starts. If `timeLinkLauncher.exe` itself is missing, rename `timeLi
    its Play button when *Shortcuts open the launcher* is on.
 
 The cog on the home opens the launcher's settings: the **launcher's language**, the channel for new builds, the
-**launcher's own channel**, where builds go, the build files folder (and *Free up space*), the update check at start, whether the home says when a nightly is available, what the shortcuts open, and on
+**launcher's own channel**, where builds go, the build files folder (and *Free up space*), the update check at start, whether the home says when a nightly is available, what the shortcuts open, whether the game records which of its code runs most and builds use that (`hot-code.txt` in the launcher's home, which stays on the PC), and on
 Linux the launcher's entry in the applications menu.
 
 The launcher speaks the game's sixteen languages. It starts in the system's (Windows' display language; on Linux `LANGUAGE`,

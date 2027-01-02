@@ -815,5 +815,11 @@
   "Keep texture memory reserved": "保留材質記憶體",
   "Recommended for your GPU": "建議用於你的 GPU",
   "Fewer stutters where new areas load on AMD cards. Uses more memory: up to 15% of your graphics card's, held in Windows' memory all session.": "在 AMD 顯示卡上進入新區域時頓挫更少。佔用更多記憶體：最多為顯示卡記憶體的 15%，整個遊戲過程中都佔用 Windows 記憶體。",
-  "Frees that memory when Windows runs low. AMD cards may stutter where new areas load.": "在 Windows 記憶體不足時釋放這部分記憶體。AMD 顯示卡在進入新區域時可能會頓挫。"
+  "Frees that memory when Windows runs low. AMD cards may stutter where new areas load.": "在 Windows 記憶體不足時釋放這部分記憶體。AMD 顯示卡在進入新區域時可能會頓挫。",
+  "FASTER GAME CODE": "更快的遊戲程式碼",
+  "Record which game code runs most while I play": "遊玩時記錄執行最多的遊戲程式碼",
+  "Use the recording in new builds (they take longer)": "在新建置中使用該記錄（建置時間較長）",
+  "{0} min recorded so far.": "目前已記錄 {0} 分鐘。",
+  "Nothing recorded yet.": "尚無記錄。",
+  "Play about 20 minutes in different places, then build the game again. The recording stays on this PC.": "在不同地點遊玩約 20 分鐘，然後重新建置遊戲。記錄只保留在這台電腦上。"
 }

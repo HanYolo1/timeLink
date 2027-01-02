@@ -815,5 +815,11 @@
   "Keep texture memory reserved": "텍스처 메모리 예약 유지",
   "Recommended for your GPU": "내 GPU에 권장",
   "Fewer stutters where new areas load on AMD cards. Uses more memory: up to 15% of your graphics card's, held in Windows' memory all session.": "AMD 카드에서 새 지역을 불러올 때 끊김이 줄어듭니다. 메모리를 더 씁니다: 그래픽 카드 메모리의 최대 15%를 세션 내내 Windows 메모리에 잡아 둡니다.",
-  "Frees that memory when Windows runs low. AMD cards may stutter where new areas load.": "Windows 메모리가 부족해지면 그 메모리를 풉니다. AMD 카드는 새 지역을 불러올 때 끊길 수 있습니다."
+  "Frees that memory when Windows runs low. AMD cards may stutter where new areas load.": "Windows 메모리가 부족해지면 그 메모리를 풉니다. AMD 카드는 새 지역을 불러올 때 끊길 수 있습니다.",
+  "FASTER GAME CODE": "더 빠른 게임 코드",
+  "Record which game code runs most while I play": "플레이하는 동안 가장 많이 실행되는 게임 코드 기록",
+  "Use the recording in new builds (they take longer)": "새 빌드에 기록 사용(빌드가 더 오래 걸림)",
+  "{0} min recorded so far.": "지금까지 {0}분 기록했습니다.",
+  "Nothing recorded yet.": "아직 기록이 없습니다.",
+  "Play about 20 minutes in different places, then build the game again. The recording stays on this PC.": "여러 장소에서 20분 정도 플레이한 다음 게임을 다시 빌드하세요. 기록은 이 PC에만 남습니다."
 }

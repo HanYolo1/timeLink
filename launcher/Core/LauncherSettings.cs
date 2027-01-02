@@ -51,6 +51,12 @@ public sealed class LauncherSettings
     /// gpu/vk/texture_reserve.h): fewer hitches where new ground loads on AMD, more of Windows' memory in use all session.
     /// null: not chosen, so it follows the GPU (KeepTextureReserveFor)
     public bool? KeepTextureReserve { get; set; }
+    /// The game the launcher starts records which of its code runs most (HotRecording). Off until the player turns it on: it costs a
+    /// little of the game's time
+    public bool RecordHotCode { get; set; }
+    /// A build compiles the code the recording names at the higher level: the game gets faster, the build takes longer. Without a
+    /// recording there is nothing to use
+    public bool UseHotCode { get; set; } = true;
     /// Each build folder's log already shown on the problem page, by its write time: a crash is shown once
     public Dictionary<string, long> SeenCrashLogs { get; set; } = new();
     /// When the launcher first looked for crashes (UTC ticks; null: not yet): a log from before then is not offered, so the first
