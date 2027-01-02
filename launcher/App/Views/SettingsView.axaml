@@ -64,6 +64,9 @@
           </ItemsControl.ItemTemplate>
         </ItemsControl>
         <TextBlock Classes="hint" Text="{Binding LauncherHint}"/>
+        <Button HorizontalAlignment="Left" Margin="0,10,0,0" Command="{Binding MoveCommand}" IsVisible="{Binding ShowMove}">
+          <c:BusyContent Content="{c:T 'Move to another folder…'}" IsBusy="{Binding MoveCommand.IsBusy}" BusyText="{c:T 'Move to another folder…'}"/>
+        </Button>
         <StackPanel IsVisible="{Binding ShowMenu}">
           <TextBlock Classes="label" Text="{c:T 'APPLICATIONS MENU'}"/>
           <StackPanel Orientation="Horizontal" Spacing="10">
@@ -97,6 +100,7 @@
           </StackPanel>
         </Grid>
         <CheckBox Classes="tick" Content="{c:T 'Check for updates when the launcher starts'}" IsChecked="{Binding CheckUpdates}"/>
+        <CheckBox Classes="tick" Content="{c:T 'Show on the home when a nightly is available (untested)'}" IsChecked="{Binding ShowNightlies}"/>
         <CheckBox Classes="tick" Content="{c:T 'Shortcuts open the launcher instead of starting the game'}" IsChecked="{Binding ShortcutsOpenLauncher}"/>
       </StackPanel>
     </ScrollViewer>

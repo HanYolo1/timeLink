@@ -67,7 +67,7 @@
   "The launcher could not update itself: {0}": "ランチャーを更新できませんでした: {0}",
   "not built: its game is missing": "未ビルド: ゲームが見つかりません",
   "Your default version. {0}.": "デフォルトのバージョンです。{0}。",
-  "{0} is out on the {1} channel.": "{1} チャンネルで {0} が公開されました。",
+  "Game update available: {0}": "ゲームのアップデートがあります: {0}",
   "{0} versions use {1} in {2}.": {
     "other": "{0} 個のバージョンが {2} で {1} を使用しています。"
   },
@@ -91,6 +91,9 @@
   "Could not reach GitHub: updates were not checked.": "GitHub に接続できなかったため、アップデートを確認できませんでした。",
   "Could not check for updates: {0}": "アップデートを確認できませんでした: {0}",
   "Everything is up to date, the launcher too. Checked at {0}.": "ランチャーも含め、すべて最新です。{0} に確認しました。",
+  "A nightly is available": "Nightly があります",
+  "{0} is untested. It is built as a separate version, and shares your saves.": "{0} は未テストです。別のバージョンとしてビルドされ、セーブデータは共有されます。",
+  "Build it…": "ビルド…",
   "Not found": "見つかりません",
   "It follows the launcher until you pick one in Settings.": "設定で選ぶまでは、ランチャーと同じチャンネルになります。",
   "Stable": "安定版",
@@ -98,7 +101,7 @@
   "Release candidate": "リリース候補",
   "The next version, to try before it is released.": "リリース前に試せる、次のバージョンです。",
   "Nightly": "Nightly",
-  "The newest development build, with every change of the day.": "その日の変更がすべて入った、最新の開発ビルドです。",
+  "The newest changes, untested.": "最新の変更が入った、未テストのビルドです。",
   "Continue": "続ける",
   "Rebuild {0}": "{0} を再ビルド",
   "Continue with {0}": "{0} で続ける",
@@ -317,6 +320,12 @@
   "{0} {1} {2}": "{2}年{1}{0}日",
   "today": "今日",
   "yesterday": "昨日",
+  "{0} days ago": {
+    "other": "{0} 日前"
+  },
+  "{0} weeks ago": {
+    "other": "{0} 週間前"
+  },
   "No saves yet": "セーブデータはまだありません",
   "{0} slots, saved {1}": {
     "other": "{0} スロット、{1} にセーブ"
@@ -478,6 +487,7 @@
   "Free up space": "空き容量を増やす",
   "Freeing…": "解放中…",
   "Check for updates when the launcher starts": "ランチャーの起動時にアップデートを確認する",
+  "Show on the home when a nightly is available (untested)": "Nightly（未テスト）があるときにホームに表示する",
   "Stop the build?": "ビルドを停止しますか？",
   "Keep building": "ビルドを続ける",
   "Stop the build": "ビルドを停止",
@@ -781,5 +791,26 @@
   "Game settings": "ゲーム設定",
   "Graphics, audio, controls": "グラフィック、オーディオ、操作",
   "Original": "オリジナル",
-  "Standard": "標準"
+  "Standard": "標準",
+  "The launcher moved here from {0}. Your versions and saves came with it.": "ランチャーを {0} からここへ移動しました。バージョンとセーブデータも一緒に移動しています。",
+  "The old copy is in {0}. Delete it once you have checked your game.": "古いコピーは {0} にあります。ゲームを確認したら削除してください。",
+  "The launcher does not start from the new folder.": "新しいフォルダーからランチャーを起動できません。",
+  "Where to move timeLink": "timeLink の移動先",
+  "timeLink was not moved: {0}": "timeLink を移動できませんでした: {0}",
+  "This is another drive, so {0} is copied. That can take a while. The old copy stays until you delete it.": "別のドライブなので、{0} をコピーします。時間がかかることがあります。古いコピーは、削除するまで残ります。",
+  "Copying… {0}%": "コピー中… {0}%",
+  "The launcher is in this folder already.": "ランチャーはすでにこのフォルダーにあります。",
+  "{0} already has files in it. Choose an empty folder.": "{0} にはすでにファイルがあります。空のフォルダーを選んでください。",
+  "This folder is inside the launcher's own data. Choose one outside it.": "このフォルダーはランチャーのデータの中にあります。外のフォルダーを選んでください。",
+  "{0} is too long. Choose a folder with a shorter path.": "{0} は長すぎます。パスがもっと短いフォルダーを選んでください。",
+  "The move needs {0} free on that drive, and {1} is free.": "移動にはそのドライブに {0} の空きが必要ですが、空きは {1} です。",
+  "Close timeLink first.": "先に timeLink を閉じてください。",
+  "Some files changed while they were copied. Close timeLink and try again.": "コピー中に一部のファイルが変わりました。timeLink を閉じて、もう一度お試しください。",
+  "{0} is a link, which can't be copied to another drive.": "{0} はリンクのため、別のドライブにコピーできません。",
+  "Move timeLink here?": "timeLink をここへ移動しますか？",
+  "The launcher moves with your versions, saves and settings, then opens again from there. The timeLink shortcuts on the desktop and in the Start menu follow.": "ランチャーはバージョン、セーブデータ、設定と一緒に移動し、移動先で開き直します。デスクトップとスタートメニューの timeLink のショートカットも移動先を指すようになります。",
+  "Folders you chose elsewhere stay where they are. Taskbar pins and streaming apps need the new path from you.": "別の場所に選んだフォルダーは、そのまま残ります。タスクバーのピン留めとストリーミングアプリには、新しいパスをご自分で設定してください。",
+  "Move": "移動",
+  "Moving…": "移動中…",
+  "Move to another folder…": "別のフォルダーへ移動…"
 }

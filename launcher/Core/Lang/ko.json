@@ -67,7 +67,7 @@
   "The launcher could not update itself: {0}": "런처를 업데이트하지 못했습니다: {0}",
   "not built: its game is missing": "빌드 안 됨: 게임이 없습니다",
   "Your default version. {0}.": "기본 버전입니다. {0}.",
-  "{0} is out on the {1} channel.": "{1} 채널에 {0}이(가) 나왔습니다.",
+  "Game update available: {0}": "게임 업데이트가 있습니다: {0}",
   "{0} versions use {1} in {2}.": {
     "other": "버전 {0}개가 {2}에서 {1}을(를) 사용합니다."
   },
@@ -91,6 +91,9 @@
   "Could not reach GitHub: updates were not checked.": "GitHub에 연결할 수 없어 업데이트를 확인하지 못했습니다.",
   "Could not check for updates: {0}": "업데이트를 확인할 수 없습니다: {0}",
   "Everything is up to date, the launcher too. Checked at {0}.": "런처를 포함해 모두 최신 상태입니다. {0}에 확인함.",
+  "A nightly is available": "Nightly를 사용할 수 있습니다",
+  "{0} is untested. It is built as a separate version, and shares your saves.": "{0}은(는) 테스트되지 않았습니다. 별도 버전으로 빌드되며 세이브를 공유합니다.",
+  "Build it…": "빌드…",
   "Not found": "찾을 수 없음",
   "It follows the launcher until you pick one in Settings.": "설정에서 고르기 전까지는 런처의 채널을 따릅니다.",
   "Stable": "안정판",
@@ -98,7 +101,7 @@
   "Release candidate": "릴리스 후보",
   "The next version, to try before it is released.": "출시 전에 미리 써 볼 수 있는 다음 버전입니다.",
   "Nightly": "Nightly",
-  "The newest development build, with every change of the day.": "그날의 모든 변경이 들어간 최신 개발 빌드입니다.",
+  "The newest changes, untested.": "테스트되지 않은 최신 변경 사항입니다.",
   "Continue": "계속",
   "Rebuild {0}": "{0} 다시 빌드",
   "Continue with {0}": "{0}(으)로 계속",
@@ -317,6 +320,12 @@
   "{0} {1} {2}": "{2}년 {1} {0}일",
   "today": "오늘",
   "yesterday": "어제",
+  "{0} days ago": {
+    "other": "{0}일 전"
+  },
+  "{0} weeks ago": {
+    "other": "{0}주 전"
+  },
   "No saves yet": "아직 세이브 없음",
   "{0} slots, saved {1}": {
     "other": "슬롯 {0}개, {1} 저장"
@@ -478,6 +487,7 @@
   "Free up space": "공간 확보",
   "Freeing…": "확보 중…",
   "Check for updates when the launcher starts": "런처를 시작할 때 업데이트 확인",
+  "Show on the home when a nightly is available (untested)": "Nightly(테스트되지 않음)가 있으면 홈에 표시",
   "Stop the build?": "빌드를 중지할까요?",
   "Keep building": "계속 빌드",
   "Stop the build": "빌드 중지",
@@ -781,5 +791,26 @@
   "Game settings": "게임 설정",
   "Graphics, audio, controls": "그래픽, 오디오, 조작",
   "Original": "원본",
-  "Standard": "표준"
+  "Standard": "표준",
+  "The launcher moved here from {0}. Your versions and saves came with it.": "런처를 {0}에서 여기로 옮겼습니다. 버전과 세이브도 함께 옮겨졌습니다.",
+  "The old copy is in {0}. Delete it once you have checked your game.": "이전 사본은 {0}에 있습니다. 게임을 확인한 뒤 삭제하세요.",
+  "The launcher does not start from the new folder.": "새 폴더에서 런처가 시작되지 않습니다.",
+  "Where to move timeLink": "timeLink를 옮길 위치",
+  "timeLink was not moved: {0}": "timeLink를 옮기지 못했습니다: {0}",
+  "This is another drive, so {0} is copied. That can take a while. The old copy stays until you delete it.": "다른 드라이브이므로 {0}를 복사합니다. 시간이 걸릴 수 있습니다. 이전 사본은 직접 삭제할 때까지 남아 있습니다.",
+  "Copying… {0}%": "복사 중… {0}%",
+  "The launcher is in this folder already.": "런처가 이미 이 폴더에 있습니다.",
+  "{0} already has files in it. Choose an empty folder.": "{0}에 이미 파일이 있습니다. 빈 폴더를 선택하세요.",
+  "This folder is inside the launcher's own data. Choose one outside it.": "이 폴더는 런처의 데이터 안에 있습니다. 바깥에 있는 폴더를 선택하세요.",
+  "{0} is too long. Choose a folder with a shorter path.": "{0} 경로가 너무 깁니다. 경로가 더 짧은 폴더를 선택하세요.",
+  "The move needs {0} free on that drive, and {1} is free.": "옮기려면 해당 드라이브에 {0}의 여유 공간이 필요하지만 {1}만 남아 있습니다.",
+  "Close timeLink first.": "먼저 timeLink를 닫으세요.",
+  "Some files changed while they were copied. Close timeLink and try again.": "복사하는 동안 일부 파일이 바뀌었습니다. timeLink를 닫고 다시 시도하세요.",
+  "{0} is a link, which can't be copied to another drive.": "{0}은(는) 링크이므로 다른 드라이브로 복사할 수 없습니다.",
+  "Move timeLink here?": "timeLink를 여기로 옮길까요?",
+  "The launcher moves with your versions, saves and settings, then opens again from there. The timeLink shortcuts on the desktop and in the Start menu follow.": "런처가 버전, 세이브, 설정과 함께 옮겨진 뒤 그곳에서 다시 열립니다. 바탕 화면과 시작 메뉴의 timeLink 바로 가기도 따라갑니다.",
+  "Folders you chose elsewhere stay where they are. Taskbar pins and streaming apps need the new path from you.": "다른 곳에 지정한 폴더는 그대로 있습니다. 작업 표시줄 고정 항목과 스트리밍 앱에는 새 경로를 직접 지정해야 합니다.",
+  "Move": "옮기기",
+  "Moving…": "옮기는 중…",
+  "Move to another folder…": "다른 폴더로 옮기기…"
 }

@@ -272,6 +272,16 @@ public static class Durations
         return Date(t, now);
     }
 
+    /// How recent a day is: "today", "yesterday", "5 days ago", "3 weeks ago"; from eight weeks on the day itself ("3 Nov")
+    public static string Ago(DateTime t, DateTime now) => (now.Date - t.Date).Days switch
+    {
+        <= 0 => Tr.T("today"),   // (or a clock that is behind)
+        1 => Tr.T("yesterday"),
+        < 14 and var d => Tr.P(d, "{0} day ago", "{0} days ago"),
+        < 56 and var d => Tr.P(d / 7, "{0} week ago", "{0} weeks ago"),
+        _ => Date(t, now),
+    };
+
     /// "38.4 GB", "340 MB"
     public static string Size(long bytes) =>
         bytes >= 1L << 30 ? string.Create(CultureInfo.InvariantCulture, $"{bytes / (double)(1L << 30):0.0} GB")

@@ -1,0 +1,38 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:TimeLinkLauncher.ViewModels"
+             xmlns:c="using:TimeLinkLauncher.Controls"
+             x:Class="TimeLinkLauncher.Views.MoveView"
+             x:DataType="vm:MoveViewModel">
+  <Border Classes="dialog">
+    <StackPanel>
+      <TextBlock Classes="modaltitle" Text="{c:T 'Move timeLink here?'}"/>
+      <Border Margin="0,10,0,0" Padding="12,9" CornerRadius="8" Background="#26000000" BorderBrush="{StaticResource GlassLine}" BorderThickness="1">
+        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
+          <c:Icon Kind="folder" Width="15" Height="15" Foreground="{StaticResource InkFaintText}" VerticalAlignment="Center"/>
+          <TextBlock Grid.Column="1" Classes="mono path" Foreground="{StaticResource InkSoft}" Text="{Binding To}" ToolTip.Tip="{Binding To}"
+                     VerticalAlignment="Center"/>
+        </Grid>
+      </Border>
+      <TextBlock Classes="hint" Margin="0,12,0,0" TextWrapping="Wrap"
+                 Text="{c:T 'The launcher moves with your versions, saves and settings, then opens again from there. The timeLink shortcuts on the desktop and in the Start menu follow.'}"/>
+      <TextBlock Classes="hint" Margin="0,8,0,0" TextWrapping="Wrap"
+                 Text="{c:T 'Folders you chose elsewhere stay where they are. Taskbar pins and streaming apps need the new path from you.'}"/>
+      <TextBlock Classes="hint" Margin="0,8,0,0" TextWrapping="Wrap" IsVisible="{Binding Copies}" Text="{Binding CopyNote}"/>
+      <Border Classes="warnbox" IsVisible="{Binding HasProblem}">
+        <TextBlock Text="{Binding Problem}" TextWrapping="Wrap"/>
+      </Border>
+      <StackPanel Margin="0,12,0,0" IsVisible="{Binding MoveCommand.IsBusy}">
+        <TextBlock Classes="note tnum" Foreground="{StaticResource InfoInk}" Text="{Binding MoveCommand.Status}"/>
+        <c:Bar Height="4" Margin="0,6,0,2" Fill="{StaticResource Brand}"
+               Value="{Binding MoveCommand.Progress}" IsVisible="{Binding MoveCommand.HasFraction}"/>
+      </StackPanel>
+      <StackPanel Classes="buttons">
+        <Button Content="{c:T 'Cancel'}" Command="{Binding CancelCommand}"/>
+        <Button Classes="primary" Command="{Binding MoveCommand}">
+          <c:BusyContent Content="{c:T 'Move'}" IsBusy="{Binding MoveCommand.IsBusy}" BusyText="{c:T 'Moving…'}"/>
+        </Button>
+      </StackPanel>
+    </StackPanel>
+  </Border>
+</UserControl>

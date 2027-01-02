@@ -67,7 +67,7 @@
   "The launcher could not update itself: {0}": "啟動器無法自行更新：{0}",
   "not built: its game is missing": "未建置：缺少遊戲",
   "Your default version. {0}.": "你的預設版本。{0}。",
-  "{0} is out on the {1} channel.": "{1}通道已推出 {0}。",
+  "Game update available: {0}": "有可用的遊戲更新：{0}",
   "{0} versions use {1} in {2}.": {
     "other": "{0} 個版本佔用 {2} 中的 {1}。"
   },
@@ -91,6 +91,9 @@
   "Could not reach GitHub: updates were not checked.": "無法連線至 GitHub，未檢查更新。",
   "Could not check for updates: {0}": "無法檢查更新：{0}",
   "Everything is up to date, the launcher too. Checked at {0}.": "一切都是最新版本，包括啟動器。檢查時間：{0}。",
+  "A nightly is available": "有可用的 Nightly",
+  "{0} is untested. It is built as a separate version, and shares your saves.": "{0} 未經測試。它會作為單獨的版本建置，並共用你的存檔。",
+  "Build it…": "建置…",
   "Not found": "找不到",
   "It follows the launcher until you pick one in Settings.": "在你於「設定」中選擇之前，它會跟隨啟動器。",
   "Stable": "穩定版",
@@ -98,7 +101,7 @@
   "Release candidate": "候選版",
   "The next version, to try before it is released.": "下一個版本，可在正式推出前試用。",
   "Nightly": "Nightly",
-  "The newest development build, with every change of the day.": "最新的開發建置，包含當天的所有變更。",
+  "The newest changes, untested.": "最新的變更，未經測試。",
   "Continue": "繼續",
   "Rebuild {0}": "重新建置 {0}",
   "Continue with {0}": "繼續使用 {0}",
@@ -317,6 +320,12 @@
   "{0} {1} {2}": "{2}年{1}{0}日",
   "today": "今天",
   "yesterday": "昨天",
+  "{0} days ago": {
+    "other": "{0} 天前"
+  },
+  "{0} weeks ago": {
+    "other": "{0} 週前"
+  },
   "No saves yet": "還沒有存檔",
   "{0} slots, saved {1}": {
     "other": "{0} 個存檔欄位，儲存於{1}"
@@ -478,6 +487,7 @@
   "Free up space": "釋放空間",
   "Freeing…": "正在釋放…",
   "Check for updates when the launcher starts": "啟動器啟動時檢查更新",
+  "Show on the home when a nightly is available (untested)": "有可用的 Nightly（未經測試）時在主畫面顯示",
   "Stop the build?": "要停止建置嗎？",
   "Keep building": "繼續建置",
   "Stop the build": "停止建置",
@@ -781,5 +791,26 @@
   "Game settings": "遊戲設定",
   "Graphics, audio, controls": "圖形、音訊、操作",
   "Original": "原始",
-  "Standard": "標準"
+  "Standard": "標準",
+  "The launcher moved here from {0}. Your versions and saves came with it.": "啟動器已從 {0} 移到這裡。你的版本和存檔也一起移過來了。",
+  "The old copy is in {0}. Delete it once you have checked your game.": "舊副本在 {0}。確認遊戲正常後再刪除它。",
+  "The launcher does not start from the new folder.": "啟動器無法從新資料夾啟動。",
+  "Where to move timeLink": "將 timeLink 移到哪裡",
+  "timeLink was not moved: {0}": "timeLink 沒有移動：{0}",
+  "This is another drive, so {0} is copied. That can take a while. The old copy stays until you delete it.": "這是另一個磁碟機，因此會複製 {0}。這可能需要一些時間。舊副本會保留，直到你將它刪除。",
+  "Copying… {0}%": "正在複製… {0}%",
+  "The launcher is in this folder already.": "啟動器已經在這個資料夾中。",
+  "{0} already has files in it. Choose an empty folder.": "{0} 中已有檔案。請選擇一個空資料夾。",
+  "This folder is inside the launcher's own data. Choose one outside it.": "這個資料夾在啟動器自己的資料裡。請選擇資料之外的資料夾。",
+  "{0} is too long. Choose a folder with a shorter path.": "{0} 太長。請選擇路徑較短的資料夾。",
+  "The move needs {0} free on that drive, and {1} is free.": "移動需要該磁碟機有 {0} 可用空間，目前可用 {1}。",
+  "Close timeLink first.": "請先關閉 timeLink。",
+  "Some files changed while they were copied. Close timeLink and try again.": "複製期間有些檔案發生了變化。請關閉 timeLink 後再試一次。",
+  "{0} is a link, which can't be copied to another drive.": "{0} 是連結，無法複製到另一個磁碟機。",
+  "Move timeLink here?": "將 timeLink 移到這裡？",
+  "The launcher moves with your versions, saves and settings, then opens again from there. The timeLink shortcuts on the desktop and in the Start menu follow.": "啟動器會連同你的版本、存檔和設定一起移動，然後從那裡重新開啟。桌面和開始功能表中的 timeLink 捷徑也會隨之更新。",
+  "Folders you chose elsewhere stay where they are. Taskbar pins and streaming apps need the new path from you.": "你在其他位置選擇的資料夾會留在原處。工作列釘選圖示和串流應用程式需要你自己改成新路徑。",
+  "Move": "移動",
+  "Moving…": "正在移動…",
+  "Move to another folder…": "移到其他資料夾…"
 }

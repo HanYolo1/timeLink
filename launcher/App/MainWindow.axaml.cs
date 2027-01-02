@@ -54,6 +54,12 @@ public sealed partial class MainWindow : Window, IWindowHost
             vm.Modal = new StopBuildViewModel(build);
             return;
         }
+        // (a move under way ends first: the launcher is in two places until then. A copy can be cancelled in the dialog)
+        if (vm.Modal is MoveViewModel { Moved: false, MoveCommand.IsBusy: true })
+        {
+            e.Cancel = true;
+            return;
+        }
         if (vm.Page is GameSettingsViewModel game) game.Flush();   // (a change made just now)
         if (vm.Page is FilesStepViewModel files) files.Job.Stop();
         else if (vm.Page is SettingsStepViewModel settings) settings.Job.Stop();

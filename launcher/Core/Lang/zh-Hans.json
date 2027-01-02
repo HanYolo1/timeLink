@@ -67,7 +67,7 @@
   "The launcher could not update itself: {0}": "启动器无法自我更新：{0}",
   "not built: its game is missing": "未构建：缺少游戏",
   "Your default version. {0}.": "你的默认版本。{0}。",
-  "{0} is out on the {1} channel.": "{1}通道已发布 {0}。",
+  "Game update available: {0}": "有可用的游戏更新：{0}",
   "{0} versions use {1} in {2}.": {
     "other": "{0} 个版本占用 {2} 中的 {1}。"
   },
@@ -91,6 +91,9 @@
   "Could not reach GitHub: updates were not checked.": "无法连接 GitHub，未检查更新。",
   "Could not check for updates: {0}": "无法检查更新：{0}",
   "Everything is up to date, the launcher too. Checked at {0}.": "一切都是最新的，包括启动器。检查时间：{0}。",
+  "A nightly is available": "有可用的 Nightly",
+  "{0} is untested. It is built as a separate version, and shares your saves.": "{0} 未经测试。它会作为单独的版本构建，并共用你的存档。",
+  "Build it…": "构建…",
   "Not found": "未找到",
   "It follows the launcher until you pick one in Settings.": "在你于“设置”中选择之前，它与启动器保持一致。",
   "Stable": "稳定版",
@@ -98,7 +101,7 @@
   "Release candidate": "候选版",
   "The next version, to try before it is released.": "下一个版本，可在正式发布前试用。",
   "Nightly": "Nightly",
-  "The newest development build, with every change of the day.": "最新的开发构建，包含当天的所有改动。",
+  "The newest changes, untested.": "最新的改动，未经测试。",
   "Continue": "继续",
   "Rebuild {0}": "重新构建 {0}",
   "Continue with {0}": "继续使用 {0}",
@@ -317,6 +320,12 @@
   "{0} {1} {2}": "{2}年{1}{0}日",
   "today": "今天",
   "yesterday": "昨天",
+  "{0} days ago": {
+    "other": "{0} 天前"
+  },
+  "{0} weeks ago": {
+    "other": "{0} 周前"
+  },
   "No saves yet": "还没有存档",
   "{0} slots, saved {1}": {
     "other": "{0} 个存档位，保存于{1}"
@@ -478,6 +487,7 @@
   "Free up space": "释放空间",
   "Freeing…": "正在释放…",
   "Check for updates when the launcher starts": "启动器启动时检查更新",
+  "Show on the home when a nightly is available (untested)": "有可用的 Nightly（未经测试）时在主页显示",
   "Stop the build?": "停止构建？",
   "Keep building": "继续构建",
   "Stop the build": "停止构建",
@@ -781,5 +791,26 @@
   "Game settings": "游戏设置",
   "Graphics, audio, controls": "图形、音频、操作",
   "Original": "原始",
-  "Standard": "标准"
+  "Standard": "标准",
+  "The launcher moved here from {0}. Your versions and saves came with it.": "启动器已从 {0} 移到这里。你的版本和存档也一起移过来了。",
+  "The old copy is in {0}. Delete it once you have checked your game.": "旧副本在 {0}。确认游戏正常后再删除它。",
+  "The launcher does not start from the new folder.": "启动器无法从新文件夹启动。",
+  "Where to move timeLink": "将 timeLink 移到哪里",
+  "timeLink was not moved: {0}": "timeLink 没有移动：{0}",
+  "This is another drive, so {0} is copied. That can take a while. The old copy stays until you delete it.": "这是另一个驱动器，因此会复制 {0}。这可能需要一些时间。旧副本会保留，直到你将其删除。",
+  "Copying… {0}%": "正在复制… {0}%",
+  "The launcher is in this folder already.": "启动器已经在这个文件夹中。",
+  "{0} already has files in it. Choose an empty folder.": "{0} 中已有文件。请选择一个空文件夹。",
+  "This folder is inside the launcher's own data. Choose one outside it.": "这个文件夹在启动器自己的数据里。请选择数据之外的文件夹。",
+  "{0} is too long. Choose a folder with a shorter path.": "{0} 太长。请选择路径更短的文件夹。",
+  "The move needs {0} free on that drive, and {1} is free.": "移动需要该驱动器有 {0} 可用空间，目前可用 {1}。",
+  "Close timeLink first.": "请先关闭 timeLink。",
+  "Some files changed while they were copied. Close timeLink and try again.": "复制期间有些文件发生了变化。请关闭 timeLink 后重试。",
+  "{0} is a link, which can't be copied to another drive.": "{0} 是链接，无法复制到另一个驱动器。",
+  "Move timeLink here?": "将 timeLink 移到这里？",
+  "The launcher moves with your versions, saves and settings, then opens again from there. The timeLink shortcuts on the desktop and in the Start menu follow.": "启动器会连同你的版本、存档和设置一起移动，然后从那里重新打开。桌面和开始菜单中的 timeLink 快捷方式也会随之更新。",
+  "Folders you chose elsewhere stay where they are. Taskbar pins and streaming apps need the new path from you.": "你在其他位置选择的文件夹会留在原处。任务栏固定图标和串流应用需要你自己改成新路径。",
+  "Move": "移动",
+  "Moving…": "正在移动…",
+  "Move to another folder…": "移到其他文件夹…"
 }
