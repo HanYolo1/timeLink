@@ -36,6 +36,7 @@ ROOT = Path(__file__).resolve().parents[1]
 VK = ROOT / "gpu" / "vk"
 
 PLACEMENT = r"""
+#include "memory_priority.h"
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -459,7 +460,7 @@ def main():
     replay = (VK / "vk_replay.cpp").read_text(encoding="utf-8")
     with tempfile.TemporaryDirectory(prefix="timelink-submit-oom-") as temp:
         placement = PLACEMENT.replace("/* CREATE_BUFFER */", block(vma, "bool create_buffer(uint64_t size, VkBufferUsageFlags usage"))
-        failed |= compile_and_run(a.cxx, placement, temp, "placement", [([], {})])
+        failed |= compile_and_run(a.cxx, placement, temp, "placement", [([], {})], includes=[VK])
         submit = SUBMIT.replace("/* SUBMIT_OR_RETRY */", between(replay, START_SUBMIT, END_SUBMIT))
         env_clear = {"RX_VK_TEST_SUBMIT_REFUSE": ""}
         failed |= compile_and_run(a.cxx, submit, temp, "submit",
