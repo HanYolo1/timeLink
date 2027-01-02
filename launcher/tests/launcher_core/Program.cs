@@ -80,6 +80,7 @@ static partial class Program
         IconChecks(Path.GetFullPath(Path.Combine(fixtures, "..", "..")));
         ProblemChecks();
         TranslationChecks();
+        MoveChecks();
         checks += SavesChecks.Count;
         Console.WriteLine($"launcher core: {checks} checks passed");
         return 0;

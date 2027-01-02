@@ -59,6 +59,18 @@ public static class WindowsShortcuts
     /// The game's shortcuts that are there made again, starting launcher (after the launcher's own update: Installer.Refresh)
     public static void Refresh(string launcher) => Write(launcher, File.Exists(DesktopLink), File.Exists(StartLink));
 
+    /// The game's shortcuts that start the launcher at from start it at to instead (after a portable launcher moved: HomeMove).
+    /// One that starts another launcher, an installed one beside this, stays
+    public static void Retarget(string from, string to)
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        Run(new[] { DesktopLink, StartLink }.Where(File.Exists).Select(link => RetargetLine(link, from, to)).ToList());
+    }
+
+    public static string RetargetLine(string link, string from, string to) =>
+        $"$l = $s.CreateShortcut({Quote(link)}); if ($l.TargetPath -eq {Quote(from)}) {{ $l.TargetPath = {Quote(to)}; " +
+        $"$l.WorkingDirectory = {Quote(Path.GetDirectoryName(to) ?? "")}; $l.IconLocation = {Quote(to)}; $l.Save() }}";
+
     /// The game's shortcuts taken away with the launcher they start (its uninstall)
     public static void RemoveGame()
     {

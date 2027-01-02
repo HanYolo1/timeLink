@@ -279,6 +279,9 @@ public sealed class HomeViewModel : ViewModelBase
     /// at the end, and a build would stop with it)
     public bool CanStartBuild => !CheckCommand.IsBusy && !UpdateLauncherCommand.IsBusy;
 
+    /// Whether the launcher may move itself (Settings): nothing it does now is in the folders that would go
+    public bool CanMove => !UpdateLauncherCommand.IsBusy && deleting.Count == 0;
+
     void BusyChanged()
     {
         BuildCommand.Changed();
