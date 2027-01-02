@@ -1520,22 +1520,67 @@ bool formats_ok(uint32_t n, const uint32_t color[8], uint32_t has_depth, uint32_
     return !has_depth || depth == VK_FORMAT_UNDEFINED ||
            (is_depth_format((VkFormat)depth) && supports(depth, VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT));
 }
-/// (timelink) a note read from timeLink_pipelines.bin: its counts in range, its booleans 0 or 1, and no host pointers (the
-/// render targets' objects of the run that wrote it mean nothing here)
-bool note_sane(PipeNote& n) {
-    if (!targets_ok(n.n, n.samples, n.topo) || n.s.nvattr < 0 || n.s.nvattr > 16 ||
-        !formats_ok(n.n, n.color_format, n.has_depth, n.depth_format))
-        return false;
-    n.s.rt = nvn_p_set_rt{};
-    for (bool* b : {&n.s.has_prog, &n.s.restart, &n.s.depth_clamp, &n.s.raster_discard, &n.s.render_enabled}) {
-        unsigned char v;
-        std::memcpy(&v, b, 1);
-        v = v != 0;
-        std::memcpy(b, &v, 1);
-    }
-    return n.s.prog.nstage <= 6;
+/// (timelink) a note read from timeLink_pipelines.bin: its counts in range
+bool note_sane(const PipeNote& n) {
+    return targets_ok(n.n, n.samples, n.topo) && n.s.nvattr >= 0 && n.s.nvattr <= 16 &&
+           formats_ok(n.n, n.color_format, n.has_depth, n.depth_format);
+}
+/// (timelink) The notes of a build that kept the whole NvnState in each (27,144 bytes a note) written over in this build's form,
+/// before anything reads them: the first call of a run does it, the others return. Nothing is prepared again for it: the
+/// translator's stamp holds vk_state.h, so notes of this build's stamp have this build's NvnState in them. Written beside the
+/// file and swapped in whole: a start that ends in it does it again at the next one
+void pipe_notes_carry_over() {
+    static std::once_flag once;
+    std::call_once(once, [] {
+        struct WholeNote {
+            uint64_t key, prog, variant;
+            uint32_t topo, n, samples, depth_format, has_depth;
+            uint32_t color_format[8];
+            NvnState s;
+        };
+        static_assert(offsetof(WholeNote, color_format) == offsetof(PipeNote, color_format));
+        const std::string path = pipe_notes_path(), fresh = path + ".new";
+        FILE* in = fopen(path.c_str(), "rb");
+        if (!in) return;
+        uint64_t head[2] = {0, 0};
+        if (fread(head, 8, 2, in) != 2 || head[0] != program_cache_stamp() || head[1] != sizeof(WholeNote)) {
+            fclose(in);
+            return;
+        }
+        const auto t0 = std::chrono::steady_clock::now();
+        FILE* out = fopen(fresh.c_str(), "wb");
+        head[1] = sizeof(PipeNote);
+        bool ok = out && fwrite(head, 8, 2, out) == 2;
+        size_t notes = 0;
+        // (as bytes, its booleans made 0 or 1 before the record is used as a state)
+        const auto old = std::make_unique<WholeNote>();
+        while (ok && fread((void*)old.get(), sizeof(WholeNote), 1, in) == 1) {
+            unsigned char clamp;
+            std::memcpy(&clamp, &old->s.depth_clamp, 1);
+            old->s.depth_clamp = clamp != 0;
+            PipeNote n{};
+            std::memcpy((void*)&n, old.get(), offsetof(PipeNote, color_format) + sizeof n.color_format);
+            n.s = old->s;
+            ok = fwrite(&n, sizeof n, 1, out) == 1;
+            notes += ok;
+        }
+        ok = ok && !ferror(in);
+        fclose(in);
+        if (out && fclose(out) != 0) ok = false;
+        std::error_code ec;
+        if (ok) std::filesystem::rename(fresh, path, ec);
+        if (!ok || ec) {
+            remove(fresh.c_str());
+            logf("vk: the pipeline notes of an earlier build could not be written in this build's smaller form: left out");
+            return;
+        }
+        logf("vk: %zu pipeline notes of an earlier build written in this build's smaller form (%llu MB to %llu MB) in %.0f ms", notes,
+             (unsigned long long)(notes * sizeof(WholeNote) >> 20), (unsigned long long)(notes * sizeof(PipeNote) >> 20),
+             std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
+    });
 }
 std::vector<std::unique_ptr<PipeNote>> pipe_notes_read() {
+    pipe_notes_carry_over();
     std::vector<std::unique_ptr<PipeNote>> notes;
     if (FILE* f = fopen(pipe_notes_path().c_str(), "rb")) {
         uint64_t head[2] = {0, 0};
@@ -1585,6 +1630,7 @@ void drop_cut_record(const std::string& path, int64_t head, int64_t record) {
 /// the file and read its keys back with a seek and an 8-byte read each: 142 ms for 1150 notes on the thread replaying
 void notes_open_locked(const std::vector<std::unique_ptr<PipeNote>>* known) {
     static const uint64_t stamp = program_cache_stamp();
+    pipe_notes_carry_over();
     const std::string path = pipe_notes_path();
     uint64_t head[2] = {0, 0};
     if (FILE* f = fopen(path.c_str(), "rb")) {
@@ -9400,6 +9446,7 @@ void prepare_guess(size_t out[3]) {
         // at one the bar ran ahead through the programs and then slowed for minutes. The count replaces the guess once decided)
         out[0] = programs, out[1] = programs + programs / 2;
     }
+    pipe_notes_carry_over();   // (counted by their size)
     const int64_t notes = size_of(pipe_notes_path()), computes = size_of(computes_path());
     const int64_t lists = std::max<int64_t>(0, size_of(state_list_path("timeLink_pipeline_states_shipped.bin")) - 12) +
                           std::max<int64_t>(0, size_of(state_list_path("timeLink_pipeline_states.bin")) - 12);
@@ -10388,29 +10435,20 @@ bool precompile_covers_notes() {
 }
 std::string pipe_notes_file() { return pipe_notes_path(); }
 std::vector<NoteRef> pipe_notes_refs() {
+    pipe_notes_carry_over();
     std::vector<NoteRef> refs;
     FILE* f = fopen(pipe_notes_path().c_str(), "rb");
     if (!f) return refs;
     uint64_t head[2] = {0, 0};
     if (fread(head, 8, 2, f) == 2 && head[0] == program_cache_stamp() && head[1] == sizeof(PipeNote)) {
-        // (what a reference needs lies in two places of a note: its first words, and the vertex formats inside its state)
-        constexpr size_t kFront = offsetof(PipeNote, s);
-        constexpr size_t kVattr = offsetof(PipeNote, s) + offsetof(NvnState, vattr);
-        static_assert(kFront >= 24 + 5 * 4 + 8 * 4, "a note's first words: its keys, targets and formats");
         std::unordered_set<uint64_t> seen;
-        uint8_t front[kFront];
-        PipeNote probe{};   // (only its targets are filled in, for note_color_types)
-        for (int64_t at = 16;; at += (int64_t)sizeof(PipeNote)) {
+        PipeNote n{};
+        for (int64_t at = 16; fread((void*)&n, sizeof n, 1, f) == 1; at += (int64_t)sizeof n) {
+            if (!note_sane(n)) continue;
             NoteRef r;
-            if (_fseeki64(f, at, SEEK_SET) || fread(front, 1, kFront, f) != kFront) break;
-            if (_fseeki64(f, at + (int64_t)kVattr, SEEK_SET) || fread(r.vattr, 4, 16, f) != 16) break;
-            if (_fseeki64(f, at + (int64_t)sizeof(PipeNote) - 1, SEEK_SET) || fgetc(f) == EOF) break;   // (a whole record)
-            std::memcpy((void*)&probe, front, kFront);
-            if (!targets_ok(probe.n, probe.samples, probe.topo) ||
-                !formats_ok(probe.n, probe.color_format, probe.has_depth, probe.depth_format))
-                continue;
-            r.key = probe.key, r.prog = probe.prog, r.variant = probe.variant, r.at = at;
-            note_color_types(probe, r.color_types);
+            r.key = n.key, r.prog = n.prog, r.variant = n.variant, r.at = at;
+            std::memcpy(r.vattr, n.s.vattr, sizeof r.vattr);
+            note_color_types(n, r.color_types);
             if (seen.insert(r.key).second) refs.push_back(r);
         }
     }
