@@ -66,6 +66,7 @@ static void scan_dt(long long frame) { (void)frame; ++scans; }
 static void realtime_step(int64_t now) { (void)now; ++steps; }
 static void hos_log(const char *fmt, ...) { (void)fmt; }
 void hos_guest_commit_log(void) {}   /* (mkw_glue.c: a log line) */
+void hos_fs_times_log(void) {}   /* (nn_fs.c: a log line) */
 static uint64_t hos_ticks(void) { return 0; }
 static int fps_max(void) { return 60; }   /* (nn_vi.c's Frame rate cap: the console's 60 here) */
 '''

@@ -560,6 +560,8 @@ void hos_vi_native_presented(const int64_t phases[4]) {
             void hos_guest_commit_log(void);   /* mkw_glue.c */
             static int windows;
             if (++windows % 12 == 0) hos_guest_commit_log();
+            void hos_fs_times_log(void);   /* nn_fs.c */
+            hos_fs_times_log();   /* (only when a file call took 8 ms or more) */
         }
         const uint64_t pacer = hos_mkw_pacer, freq = pacer ? G64(0x837de940) : 0;   /* (MKW only: nvn_native.c) */
         if (pacer && freq)
