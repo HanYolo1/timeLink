@@ -92,6 +92,7 @@ int output_for_aspect(int) { return opts.output_res; }
 bool framegen_by_dlss_offered() { return true; }
 int dlss_fg_most() { return 0; }
 int framegen_capped(int framegen, int) { return framegen; }
+bool env_on(const char*) { return false; }   // (compat/timeLink_env.h: save, TIMELINK_PREPARE_ONLY unset here)
 int aspect_for_choice(int) { return opts.ultrawide; }
 int ultrawide_read = 0, aspect_started = 0;
 bool aspect_follows_host(int) { return false; }

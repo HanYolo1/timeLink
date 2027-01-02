@@ -65,6 +65,7 @@ public sealed class BuildStepViewModel : ViewModelBase, IWizardPage
     LogLevelChoice level = LogLevelChoice.Of(LogLevel.Info);
     string search = "";
     bool following = true;
+    bool hadSettings;   // (the folder held the player's game settings before this build: a rebuild, kept as they are)
     bool fsr;   // (AMD FSR 4 in this build: asked for, and these tools build it; MakeGameCommand.FsrBuilds)
 
     public BuildStepViewModel(BuildJob job, bool start = true)
@@ -175,6 +176,7 @@ public sealed class BuildStepViewModel : ViewModelBase, IWizardPage
             Fail(e.Message);
             return;
         }
+        hadSettings = SettingsCarry.Has(job.InstallDir);
         running = true;
         watch.Start();
         ticker?.Start();
@@ -312,6 +314,7 @@ public sealed class BuildStepViewModel : ViewModelBase, IWizardPage
         var file = job.Picked!;
         var s = service.Settings;
         var wasEmpty = registry.Builds.Count == 0;
+        if (!hadSettings) service.CarrySettingsToMade(job.InstallDir, job.Kind == JobKind.Update ? job.Replaces?.Folder : null);
         BuildEntry entry = job.Kind == JobKind.Update && job.Replaces != null && registry.Find(job.Replaces.Id) != null
             ? registry.Replace(job.Replaces.Id, job.InstallDir, job.Version, job.Channel)
             : registry.Add(job.InstallDir, job.Version, job.Channel, name: job.Version, makeDefault: wasEmpty);

@@ -169,6 +169,19 @@
               <c:Icon Grid.Column="2" Kind="chevronRight" Width="16" Height="16" Foreground="{StaticResource InkFaintText}" VerticalAlignment="Center"/>
             </Grid>
           </Button>
+          <!-- the game's own settings, without starting it -->
+          <Button Classes="savescard" Command="{Binding GameSettingsCommand}" Margin="0,8,0,0">
+            <Grid ColumnDefinitions="32,*,Auto" ColumnSpacing="12">
+              <Border Width="32" Height="32" CornerRadius="16" Background="{StaticResource BrandSoft}" VerticalAlignment="Center">
+                <c:Icon Kind="gear" Width="16" Height="16" Foreground="{StaticResource BrandInk}"/>
+              </Border>
+              <StackPanel Grid.Column="1" Spacing="1" VerticalAlignment="Center">
+                <TextBlock Text="{c:T 'Game settings'}" FontSize="14" FontWeight="SemiBold"/>
+                <TextBlock Classes="note" Text="{c:T 'Graphics, audio, controls'}" TextTrimming="CharacterEllipsis"/>
+              </StackPanel>
+              <c:Icon Grid.Column="2" Kind="chevronRight" Width="16" Height="16" Foreground="{StaticResource InkFaintText}" VerticalAlignment="Center"/>
+            </Grid>
+          </Button>
           <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,14,0,0" IsVisible="{Binding HeroHasUpdate}">
             <c:Icon Kind="arrowUp" Width="15" Height="15" Foreground="{StaticResource BrandInk}" VerticalAlignment="Center"/>
             <TextBlock FontSize="13" MaxWidth="279" Foreground="{StaticResource BrandInk}" Text="{Binding HeroUpdate}" TextWrapping="Wrap" VerticalAlignment="Center"/>
