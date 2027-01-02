@@ -111,6 +111,8 @@ static partial class Program
                 && Versions.Shown("nightly-2029-c544828f-dirty") == "Nightly 2029 \u00b7 c544828f-dirty"
                 && Versions.Shown("v3.1.0-rc.3") == "v3.1.0-rc.3" && Versions.Shown("nightly-2029-c544828") == "nightly-2029-c544828"
                 && Versions.Shown(null) == "", "A nightly as players see it: its number and its commit.");
+        Require(Versions.ShownShort("nightly-2029-c544828f") == "Nightly 2029" && Versions.ShownShort("v3.1.0-rc.3") == "v3.1.0-rc.3"
+                && Versions.ShownShort(null) == "", "A nightly's number alone, for the version picker.");
         Require(!Versions.Newer("v3.1.0", "dev") && !Versions.Newer("dev", "v3.1.0") && !Versions.Newer("v99999999999999999999.0.0", "v1.0.0"),
                 "A name that is no version is never newer, nor older.");
         Require(Versions.IsTagName("v3.1.0-rc.1-3-g1a2b3c4") && Versions.IsTagName("nightly-2029-c544828f-dirty") && !Versions.IsTagName("..") && !Versions.IsTagName("a/b")
@@ -800,6 +802,13 @@ static partial class Program
         File.WriteAllText(path, """{"format":1,"defaultChannel":"rc"}""");
         Require(LauncherSettings.Load(path).DefaultChannel == "rc", "An old settings.json's pick of rc is lost.");
 
+        // (nightlies are untested: the home says nothing of them until the player asks)
+        Require(!new LauncherSettings().ShowNightlies, "The notice of a nightly starts off.");
+        File.WriteAllText(path, """{"format":2,"checkUpdates":true}""");
+        Require(!LauncherSettings.Load(path).ShowNightlies, "A settings.json from before the notice of a nightly reads as off.");
+        new LauncherSettings { ShowNightlies = true }.Save(path);
+        Require(LauncherSettings.Load(path).ShowNightlies, "The notice of a nightly round trips.");
+
         // (the shortcuts: the game with no window until the player picks)
         Require(new LauncherSettings().ShortcutsOpenLauncher == null, "The shortcuts start unpicked.");
         File.WriteAllText(path, """{"format":2,"checkUpdates":true}""");
@@ -1018,6 +1027,21 @@ static partial class Program
         var b = new BuildEntry { Version = "v3.4.0-rc.1", Channel = "rc" };
         Require(UpdatePolicy.UpdateTo(b, new Dictionary<string, string?> { ["stable"] = "v3.5.0", ["rc"] = "v3.4.0-rc.3" }) == "v3.4.0-rc.3"
                 && UpdatePolicy.UpdateTo(b, new Dictionary<string, string?> { ["stable"] = "v3.5.0" }) == null, "Each build asks its own channel.");
+
+        // (the home's notice of a nightly: for a player none of whose versions is it, is later, or updates to it)
+        const string nightly = "nightly-2031-bbbbbbbb";
+        var newest = new Dictionary<string, string?> { ["rc"] = "v3.4.0-rc.1", ["nightly"] = nightly };
+        BuildEntry Built(string version, string channel) => new() { Version = version, Channel = channel };
+        Require(UpdatePolicy.NightlyToShow(new[] { b }, newest) == nightly && UpdatePolicy.UpdateTo(b, newest) == null,
+                "A release up to date: the nightly is shown, and is still no update of it.");
+        Require(UpdatePolicy.NightlyToShow(new[] { b, Built(nightly, "nightly") }, newest) == null, "The nightly is built already.");
+        Require(UpdatePolicy.NightlyToShow(new[] { b, Built("nightly-2032-cccccccc", "nightly") }, newest) == null, "A later nightly is built.");
+        Require(UpdatePolicy.NightlyToShow(new[] { b, Built("nightly-2029-aaaaaaaa", "nightly") }, newest) == null,
+                "An earlier nightly has it as its update, said on its row.");
+        Require(UpdatePolicy.NightlyToShow(new[] { Built("nightly-2029-aaaaaaaa", "stable") }, newest) == nightly,
+                "An earlier nightly on another channel is offered no update: shown.");
+        Require(UpdatePolicy.NightlyToShow(new[] { b }, new Dictionary<string, string?> { ["rc"] = "v3.4.0-rc.1" }) == null
+                && UpdatePolicy.NightlyToShow(new[] { b }, new Dictionary<string, string?> { ["nightly"] = null }) == null, "No nightly is out.");
     }
 
     /// Why the server was not reached, in words a player can act on, and .NET's own in brackets

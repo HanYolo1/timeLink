@@ -23,4 +23,12 @@ public static class UpdatePolicy
         newestByChannel.TryGetValue(ChannelOf(build.Channel, build.Version), out var newest)
             ? UpdateTo(build.Version, ChannelOf(build.Channel, build.Version), newest)
             : null;
+
+    /// The nightly the home tells the player about (LauncherSettings.ShowNightlies), or null. A notice, not an update: it is built
+    /// as a separate version. None when a version already is that nightly or a later one, or has it as its own update
+    public static string? NightlyToShow(IEnumerable<BuildEntry> builds, IReadOnlyDictionary<string, string?> newestByChannel) =>
+        newestByChannel.TryGetValue(Versions.Nightly, out var newest) && newest != null
+        && !builds.Any(b => b.Version == newest || Versions.Newer(b.Version, newest) || UpdateTo(b, newestByChannel) == newest)
+            ? newest
+            : null;
 }

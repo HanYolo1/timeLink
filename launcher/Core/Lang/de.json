@@ -67,7 +67,7 @@
   "The launcher could not update itself: {0}": "Der Launcher konnte sich nicht aktualisieren: {0}",
   "not built: its game is missing": "nicht gebaut: das Spiel fehlt",
   "Your default version. {0}.": "Deine Standardversion. {0}.",
-  "{0} is out on the {1} channel.": "{0} ist im Kanal {1} erschienen.",
+  "Game update available: {0}": "Spiel-Update verfügbar: {0}",
   "{0} versions use {1} in {2}.": {
     "one": "1 Version belegt {1} in {2}.",
     "other": "{0} Versionen belegen {1} in {2}."
@@ -93,6 +93,9 @@
   "Could not reach GitHub: updates were not checked.": "GitHub ist nicht erreichbar: Updates wurden nicht geprüft.",
   "Could not check for updates: {0}": "Updates konnten nicht geprüft werden: {0}",
   "Everything is up to date, the launcher too. Checked at {0}.": "Alles ist aktuell, auch der Launcher. Geprüft um {0}.",
+  "A nightly is available": "Ein Nightly ist verfügbar",
+  "{0} is untested. It is built as a separate version, and shares your saves.": "{0} ist ungetestet. Es wird als eigene Version gebaut und teilt deine Spielstände.",
+  "Build it…": "Bauen…",
   "Not found": "Nicht gefunden",
   "It follows the launcher until you pick one in Settings.": "Sie folgt dem Launcher, bis du in den Einstellungen eine wählst.",
   "Stable": "Stabil",
@@ -100,7 +103,7 @@
   "Release candidate": "Release Candidate",
   "The next version, to try before it is released.": "Die nächste Version, zum Ausprobieren vor der Veröffentlichung.",
   "Nightly": "Nightly",
-  "The newest development build, with every change of the day.": "Der neueste Entwicklungs-Build, mit allen Änderungen des Tages.",
+  "The newest changes, untested.": "Die neuesten Änderungen, ungetestet.",
   "Continue": "Weiter",
   "Rebuild {0}": "{0} neu bauen",
   "Continue with {0}": "Weiter mit {0}",
@@ -327,6 +330,14 @@
   "{0} {1} {2}": "{0}. {1} {2}",
   "today": "heute",
   "yesterday": "gestern",
+  "{0} days ago": {
+    "one": "vor {0} Tag",
+    "other": "vor {0} Tagen"
+  },
+  "{0} weeks ago": {
+    "one": "vor {0} Woche",
+    "other": "vor {0} Wochen"
+  },
   "No saves yet": "Noch keine Spielstände",
   "{0} slots, saved {1}": {
     "one": "1 Slot, gespeichert {1}",
@@ -492,6 +503,7 @@
   "Free up space": "Speicherplatz freigeben",
   "Freeing…": "Gebe frei…",
   "Check for updates when the launcher starts": "Beim Start des Launchers nach Updates suchen",
+  "Show on the home when a nightly is available (untested)": "Auf der Startseite anzeigen, wenn ein Nightly verfügbar ist (ungetestet)",
   "Stop the build?": "Build stoppen?",
   "Keep building": "Weiterbauen",
   "Stop the build": "Build stoppen",

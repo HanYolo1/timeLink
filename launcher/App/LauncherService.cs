@@ -32,6 +32,7 @@ public sealed class LauncherService
     public bool Checked { get; set; }
 
     readonly Dictionary<string, string?> newest = new();
+    readonly Dictionary<string, DateTimeOffset?> published = new();
 
     LauncherService(Platform platform, LauncherHome home)
     {
@@ -137,6 +138,7 @@ public sealed class LauncherService
         {
             if (info == null) continue;
             newest[channel] = info.Version;
+            published[channel] = info.Published;
             any = true;
         }
         LauncherUpdate = null;
@@ -184,6 +186,9 @@ public sealed class LauncherService
     public string? UpdateFor(BuildEntry b) => UpdatePolicy.UpdateTo(b, newest);
 
     public string? NewestOf(string channel) => newest.TryGetValue(channel, out var v) ? v : null;
+
+    /// When a channel's newest version was published (GitHub's release date)
+    public DateTimeOffset? PublishedOf(string channel) => published.GetValueOrDefault(channel);
 
     /// What a channel's newest is, as the update check found it (also the screenshots' stand-in for the server)
     public void SetNewest(string channel, string? tag) => newest[channel] = tag;

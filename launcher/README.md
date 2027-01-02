@@ -124,7 +124,8 @@ next time it starts. If `timeLinkLauncher.exe` itself is missing, rename `timeLi
 ## Using it
 
 1. **Build another version** (or, the first time, **Build the game**) opens the wizard. Pick the channel: *Stable* for
-   playing, *Release candidate* to try the next version, *Nightly* for the newest changes.
+   playing, *Release candidate* to try the next version, *Nightly* for the newest changes. Each shows its newest version and how recently it was
+   published.
 2. **Game files**: the launcher looks for your dump on this PC; point it at the folder if it doesn't find it.
 3. **Settings**: where the game goes, the language, and DLSS or FSR 4 (their licences are shown first), and what the
    shortcuts do (*Starting the game*). Your saves come along: every build shares them.
@@ -133,7 +134,7 @@ next time it starts. If `timeLinkLauncher.exe` itself is missing, rename `timeLi
    its Play button when *Shortcuts open the launcher* is on.
 
 The cog on the home opens the launcher's settings: the **launcher's language**, the channel for new builds, the
-**launcher's own channel**, where builds go, the build files folder (and *Free up space*), the update check at start, what the shortcuts open, and on
+**launcher's own channel**, where builds go, the build files folder (and *Free up space*), the update check at start, whether the home says when a nightly is available, what the shortcuts open, and on
 Linux the launcher's entry in the applications menu.
 
 The launcher speaks the game's sixteen languages. It starts in the system's (Windows' display language; on Linux `LANGUAGE`,
@@ -186,6 +187,16 @@ timeLink and the launcher are released apart, from their own repositories, each 
 **Two choices in Settings.** *Channel for new builds* is the channel of timeLink a new build follows (each build keeps
 its own). Until you pick one, it follows the launcher's channel: a nightly launcher builds nightlies. *Launcher updates* is the channel the launcher updates **itself** from: TimeLinkLauncher's own stable, rc or
 nightly, apart from any build's. It starts on the channel of the launcher you installed.
+
+**A nightly is never an update of a release.** The two have no order, so a stable or rc build is up to date even when a newer
+nightly is out. To hear of them, turn on *Show on the home when a nightly is available* in Settings (off at first, since nightlies
+are untested): the home then names the newest, with a button that opens the version picker on *Nightly*. It is built as a separate
+version beside yours. Every version shares your saves, so export a copy first.
+
+<p align="center">
+  <img src="docs/images/home-nightly.png" alt="The launcher's home saying that a nightly is available, with Build it beside it" width="720">
+  <img src="docs/images/version-picker.png" alt="Which version? Each channel with its newest version and how recently it was published, Nightly picked" width="720">
+</p>
 
 Every release's `SHA256SUMS` is signed with the release key, which the launcher has built in. The launcher installs nothing
 whose signature or SHA-256 does not check out, and never goes to a lower version by itself. A new launcher is downloaded

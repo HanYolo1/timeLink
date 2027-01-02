@@ -16,18 +16,16 @@
           <DataTemplate x:DataType="vm:ChannelPickerViewModel+Row">
             <RadioButton Classes="chan" GroupName="channel" IsChecked="{Binding IsPicked}" IsEnabled="{Binding Known}">
               <Grid ColumnDefinitions="*,Auto" ColumnSpacing="14">
-                <StackPanel Spacing="2">
+                <StackPanel Spacing="2" VerticalAlignment="Center">
                   <StackPanel Orientation="Horizontal" Spacing="8">
                     <TextBlock Classes="channame" Text="{Binding Name}" VerticalAlignment="Center"/>
-                    <Border Classes="tag" Classes.rc="{Binding IsCandidate}" Classes.nightly="{Binding IsNightly}">
-                      <TextBlock Text="{Binding Tag}"/>
-                    </Border>
+                    <Border Classes="tag" IsVisible="{Binding Have}"><TextBlock Text="{c:T 'You have it'}"/></Border>
                   </StackPanel>
                   <TextBlock Classes="chanabout" Text="{Binding About}"/>
                 </StackPanel>
                 <StackPanel Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center">
-                  <TextBlock FontSize="13" Text="{Binding Version}" HorizontalAlignment="Right"/>
-                  <TextBlock FontSize="12" Foreground="{StaticResource Go}" Text="{c:T 'You have it'}" IsVisible="{Binding Have}" HorizontalAlignment="Right"/>
+                  <TextBlock FontSize="13" Text="{Binding Version}" ToolTip.Tip="{Binding VersionTip}" HorizontalAlignment="Right"/>
+                  <TextBlock Classes="chanabout" Text="{Binding Published}" IsVisible="{Binding HasPublished}" HorizontalAlignment="Right"/>
                 </StackPanel>
               </Grid>
             </RadioButton>
