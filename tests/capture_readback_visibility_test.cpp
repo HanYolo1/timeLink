@@ -106,7 +106,7 @@ void read_shot(bool generated, bool owned = false) {
     bool shot = true;
     VkImage made_src = reinterpret_cast<VkImage>(uintptr_t(123));
     uint64_t value = 17;
-    int64_t presents = 1;
+    int64_t presents = 1; const int made_index = 0;
     const char* shots = "private-test";
     /* MADE */
 }

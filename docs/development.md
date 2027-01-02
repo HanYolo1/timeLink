@@ -161,11 +161,42 @@ meter read late is the white flashes the wait is there for. `RX_VK_LOG_READBACK_
 every 3,000 calls (calls, waits and their time, how many had the newest submission as their writer, how many were read
 late), which is how the ranges worth a rule are found on a PC.
 
-`RX_VK_PSYCHOV35_DLSS=1` enables the experimental RGBA16F scene path for DLSS/DLAA and AMD FSR 4 (and its Native AA)
-with Native HDR and PsychoV35. The successful upscale supplies NVIDIA frame generation with depth, camera and actor
+Native HDR PsychoV35 automatically enables the compatible RGBA16F scene path for DLSS/DLAA, AMD FSR 4 (and its Native AA), and FSR 3.1 on the shared chain.
+`RX_VK_PSYCHOV35_DLSS=0` disables that route for troubleshooting; unset, empty or nonzero enables it. The value is read
+once per process, so restart after changing `timeLink_env.txt`. The existing flag name is retained for existing
+configurations. The successful upscale supplies NVIDIA frame generation with depth, camera and actor
 motion as usual. It requires the engine's native-HDR context: DLSS's HDR feature (`RX_VK_DLSS_HDR=0` prevents this
-path) or FSR 4's HDR context (`RX_VK_FSR4_HDR=0` prevents it). FSR 3.1 and TAAU are not enabled by this switch.
-See [the format and history rules](temporal-history.md#psychov35-with-dlssdlaa-and-fsr-4-opt-in) for validation and shader regeneration.
+path), FSR 4's HDR context (`RX_VK_FSR4_HDR=0` prevents it), or FSR 3.1's already-HDR-capable passes. FSR 3.1 keeps
+Vanilla's existing colour path; its linear HDR path is limited to Native PsychoV35. Its legacy own-input route
+(`RX_VK_FSR3_CHAIN=0`) is not enabled by this switch. Off and the TAAU replacement have independent format support.
+See [the format and history rules](temporal-history.md#psychov35-with-temporal-upscalers) for validation and shader regeneration.
+
+Upscaler Off supports Native HDR PsychoV35 independently of that switch: matching RGBA16F views and a typed output pass bypass
+the game's network at 100% render resolution, or spatially scale its input below 100%. The output pass decodes the
+network input once; it supplies neither temporal anti-aliasing nor the temporal engines' NVIDIA FG input handoff.
+
+The gameplay TAAU replacement supports Native HDR PsychoV35 directly. It is the spatial/FXAA fallback used where the
+game network cannot run, not restored temporal AA. Its RGBA16F shader and history match the scene's format and decode
+the perceptual input once. `RX_VK_TAAU_KEYS=fd029a317a9a4b94` exercises that replacement on hardware that otherwise
+runs the native network; this is a test override, not a requirement for GPUs already using the fallback.
+
+
+
+**FSR 3.1 frame generation** makes the frames at any Frame generation setting (Auto, 2x to 8x) where DLSS FG does not, with
+Frame generation by at **FSR 3.1 FG**, or at **DLSS FG** (`RX_VK_FSR_FG=0` never, `=1` over the row; `RX_VK_FSR_FG_HUD=0` lets
+AMD's passes move the HUD with the scene, as they did, for an A/B). In play it interpolates the picture from just before
+the game draws its HUD, AMD's HUD-less colour, and lays the frame's HUD over each made frame; menus and movies, which have no
+such picture, keep the HUD guessed (`RX_VK_FSR_FG_HUDLESS=0`: the HUD marked in the frame's alpha in play, as before, for an A/B).
+The HUD goes over each made frame by how see-through it is, learned from frame to frame, so its glows, shadows and faint
+icons show the made frame's own scene rather than a halo of the real frame's (`RX_VK_FSR_FG_HUD_LAYER=0`: the HUD laid
+over as presented, for an A/B; docs/temporal-history.md). Native HDR PsychoV35
+automatically enables the compatible independent RGBA16F depth/motion input path unless `RX_VK_PSYCHOV35_DLSS=0`.
+This does not enable the legacy FSR
+upscaler. To isolate FSR generation on NVIDIA hardware, select Frame generation by **FSR 3.1 FG** or use
+`RX_VK_DLSS_FG=0`; confirm actual `fsr3fi` made-frame counts, not only the menu selection.
+The captured present's actual PQ/sRGB encoding and HDR peak are given to both AMD interpolation and optical flow;
+format, tone mapper, encoding and luminance changes reset the corresponding histories. See
+[FSR frame generation](temporal-history.md#native-hdr-and-fsr-31-frame-generation) for limits and validation.
 
 ### Running a test
 
@@ -327,8 +358,16 @@ case-sensitive, and an unknown one is ignored.
 | `HOS_FPS_TAKEOFF=0` | A backflip's takeoff above a 60 fps cap rises at the speed the game gives it, as before. Unset (or any value but 0, off, false, no), it rises as at 60 fps (`host/oot_high_fps.c`) |
 | `HOS_FRAME_CARRY=0` | At a 60 fps cap, the game's whole-frame counters (the time of day, the water's ripples, the floor web, the Scarecrow's Song) drop the fraction of each step while the game runs below 60, so they run slow (77 % at 46 fps). Unset (or any value but 0, off, false, no), the fractions are kept (`host/nn_vi.c` `carry_fractions`). With `HOS_FPS_LOG`, a `vi: whole-frame counters` line every 3000 counts |
 | `RX_VK_FRAME_LOG=<csv>` | A CSV line per present: frame, seconds, frame time in ms. Also works with `HOS_HEADLESS`: CPU intervals after submitting the offscreen copy, without swapchain/display waits. Not `RX_VK_FRAMELOG` (no underscore: pictures, above) |
-| `RX_VK_PRESENTS_AHEAD=<1-8>` | How many presents the game may hand over ahead of the render thread (`RX_VK_ASYNC=1`; 1 by default). Not `RX_VK_PRESENT_AHEAD` |
-| `RX_VK_PRESENT_AHEAD=0` | Frame generation's copies into the window submitted each at its own time, as before #1702 (default on: a set's copies go to the GPU together). Not `RX_VK_PRESENTS_AHEAD` |
+| `RX_VK_PRESENTS_AHEAD=<1-8>` | How many presents the game may hand over ahead of the render thread (`RX_VK_ASYNC=1`; 1 by default) |
+| `RX_VK_FG_FIFO_CAP=1` | For a G-SYNC or FreeSync display: under FIFO (V-Sync On; Auto with DLSS Frame Gen) with a fixed frame generation multiplier, frames made and NVIDIA Reflex on, the game held to the multiplier's share of refresh - refresh²/3600 frames a second (52.5 at 3x and 165 Hz), so the made frames stay under the refresh (docs/design.md section 13, rule 6: 3x on 165 Hz with a 60 cap, 29 ms on screen against 45 to 51; uncapped, about main's). Off by default: on a display of a fixed refresh it leaves a refresh without a new frame several times a second, and the game cannot tell the two. Without it FIFO's catch-up keeps the sets from queuing (the made frames the refresh has no room for left out) |
+| `RX_VK_FG_LATENCY_LOG=<csv>` | A CSV line per present of frame generation's display thread: whether it shows the game's frame (1) or a made one (0), the game frame's hand-over (`framegen_record`), the present's call and its return, as QueryPerformanceCounter ticks. PresentMon with `--qpc_time` starts each present between that call and return, so its row gives each game frame's time from the hand-over to the screen, which PresentMon's own latency (from the display thread's present before) does not include. Under FIFO NVIDIA's driver starts each present up to 100 ms after the call, so that join cannot tell the presents apart: with NVIDIA Reflex on, `<csv>.shown.csv` has each game frame's (of a set presented ahead: not 7x and 8x under FIFO on an NVIDIA surface by the renderer's own or FSR 3.1, shown as they come) present id, hand-over, call and time on screen as the driver's present wait (`VK_KHR_present_wait`) tells it. For latency A/B runs of frame generation's pacing |
+| `RX_VK_REFLEX_OFF_PACED=0` | The NVIDIA Reflex row's Off as before: no latency mode, no markers, no sleep. By default Off keeps the calls with low latency off (NVIDIA's own Off): without them its driver could hold a present for up to 200 ms with frame generation on |
+| `RX_VK_DLSS_CUT=0` | A camera cut keeps the last shot's history and motion, as before, for an A/B. On by default: a cutscene's next shot starts DLSS, FSR 4, FSR 3.1 and frame generation again, so no ghost of the last shot stays |
+| `RX_VK_DLSS_FG_HUDLESS=0` | NVIDIA DLSS Frame Generation given the whole picture alone, as before, for an A/B. On by default: it is also given the picture from before the game drew its HUD (NGX's HUD-less colour, SDR and Native HDR), so its made frames can leave the hearts, the minimap and the prompts where they are |
+| `RX_VK_DLSS_FG_UIR=1` | Also asks NGX's UI recomposition and gives it the HUD alone (`shaders/fg_hud_ui.comp`), so it lays the HUD back over each made frame, for an A/B. SDR only; after 6 changes in a run it stays off, and the log says so. Not with `RX_VK_DLSS_FG_HUDLESS=0` |
+| `RX_VK_FG_TIMELINE=0` | A fixed frame generation multiplier's frames presented as before: together with Frame pacing Off, evenly apart with it On, and the swapchain's images and present_image's 3 frame slots as before (default on: each frame of a set presented ahead at its own time on the game's timeline, whatever Frame pacing says and whatever the V-Sync row, under FIFO (V-Sync On; Auto with DLSS Frame Gen) no sooner than a refresh after the frame before; the next set's copies taken early, two sets' images asked for, a frame slot per frame of both sets; under FIFO one set's images and 3 slots where a set is more frames than the swapchain has spare images (7x and 8x on an NVIDIA surface by the renderer's own or FSR 3.1 frame generation, shown as it comes: DLSS FG runs them at 6x) or the display's refresh is not known) |
+| `RX_VK_FG_GAME_CLOCK=0` | A fixed frame generation multiplier's set put at the time the render thread handed the frame over, as before: a few milliseconds later, as uneven as the replay of the frame's work. On by default: at the time the game's thread presented its frame, the render thread's smoothed lag later, while the game runs at its cap |
+| `RX_VK_PRESENT_QUEUE=1` | Presents on a queue of a compute family of their own (off by default since v2.0.9: on an RTX 4090 with NVIDIA's 621 driver it gave a black screen). On the replay's queue each present waits there behind the game's next frame: with V-Sync Off and a fixed frame generation multiplier, a third (3x) to a half (4x) of the made frames reached the screen under 2 ms after the one before (an RTX 5090 at 165 Hz), against almost none with this on. The log says `presents on a queue of their own` |
 | `RX_VK_PASS_TIMING=1` or `2` | GPU time per pass (2: per program too), logged every 600 presents |
 | `RX_VK_SLOW_LOG=<ms>` | The replay's times for each frame that took longer than this |
 | `RX_VK_BUFFER_BUDGET=0` | A buffer the CPU writes and the GPU reads made where the allocator prefers it whatever that heap holds, as before. By default it goes to another heap once the first is at its budget, as on an AMD APU whose CPU-visible window is 256 MB |
@@ -401,6 +440,9 @@ Pipeline-cache file ownership, temporary storage and failure behavior are descri
 | `RX_VK_PCACHE_FETCH_LOCK=0` or `1` | A pipeline cache's data fetched (`vkGetPipelineCacheData`, the saves) only while no pipeline is being built with a cache, and a build waiting for a fetch: Intel's Windows driver crashes in `igvk64.dll` when the two overlap. The lock is held around `vkGetPipelineCacheData` alone, never across a file's write nor a wait for the builds. The background save waits up to 2 s for a moment with no build, else is put off to the next one (after 3 in a row the next one queues, up to 10 s); the forced saves wait; the window's close waits up to 10 s for the builds under way, then leaves the play file unwritten rather than hang (and up to 10 s more for each of its two fetches). With it off every wait is as before: the close waits for the builds. Default 1 with Intel's Windows driver, 0 elsewhere |
 | `RX_VK_FETCH_BOUNDS=0` or `1`, `RX_VK_NAN_BITS=0` or `1`, `RX_VK_GATHER_OFFSET=0` or `1` | The translation's vendor and driver workarounds (`gpu/vk/vk_vendor.h`) off or on for one run, whatever the GPU; the log's `vk: vendor fixes` line says which are on. By default: out-of-bounds texel fetches answered with 0 on every GPU but NVIDIA's; NaN tests on a value's bits on AMD's older Windows shader compiler (RX 5000 and RX 6000); gathers nudged by 1/512 of a texel on AMD's and Intel's drivers. They change the shaders' translation (one preparation of the shaders) |
 | `RX_VK_NATIVE_FADD=0` or `1` | The shaders' float adds to storage buffers: 1 the GPU's own atomic where it has `VK_EXT_shader_atomic_float`'s `shaderBufferFloat32AtomicAdd`, 0 a compare-exchange loop on every GPU, the extension not enabled. By default the GPU's own on NVIDIA's driver, on Intel's Windows driver from 101.9175 with the Meteor Lake and Arrow Lake iGPUs (PCI device 0x7Dxx), and from 101.9154 with the Arc B-series cards (Battlemage, 0xE2xx; the loop lost the device on entering Kokiri Forest on a B580): what it was tried on in the game. Changing it, or the first start after an update that changes it, empties the whole program cache and `mkw_vk_pipelines.bin` (the translator's stamp holds it): everything is translated and prepared again, one long start on an iGPU. Elsewhere (AMD, Mesa's Intel driver, Intel's other GPUs and older drivers on Windows) the loop until runs there show the native add works (the log's `vk: float atomic add on storage buffers:` line says which, and why). The loop gives up after 1024 attempts, and an add that gives up is lost |
+| `RX_VK_DLSS_PREWARM=0` | DLSS's or DLAA's feature is made in the first gameplay frame that upscales, as before, instead of in a light frame before it (the title, a loading screen) for the output and Render resolution play will use (`gpu/vk/vk_temporal.cpp` `temporal_prewarm`). Also DLSS's first full-size frames make a DLAA feature that is made again once the size drops |
+| `RX_VK_PROBE_HEADLESS=0` | With no window (`HOS_HEADLESS=1`) the upscalers, NVIDIA's NGX among them, are asked at the first upscale instead of in the background at the first recording |
+| `RX_VK_DESC_POOL_GROW=0` | Every recording's descriptor pool is made at its whole size from the start, as before. By default it starts at half, and is made whole after a recording that ran out of it (the log's `the recording streams` line counts both) |
 | `RX_VK_UB_WORD_HASH=0` | A/B test: use the old low-address-bit index for cached uniform words (default: mix upper address bits to reduce aligned-buffer collisions) |
 | `RX_VK_SPLIT_UBFLUSH=0` or `1` | A submission cut into parts (`RX_VK_CHUNK`): 1 each part writes the uniform updates recorded so far into game memory at its end, as before; 0 only the last part writes them all, as an unsplit submission does. Default 0 on Intel without VRAM mirrors, the iGPUs (white blocks and flashes in Kokiri Forest otherwise), 1 elsewhere, Arc discrete included (mirrors on), where it was not measured |
 | `RX_VK_MIRROR=0`, `RX_VK_MIRROR_MB=<MB>` | No VRAM mirrors of the game's memory pools (on for discrete cards); their budget (by default a quarter of the card, at most 3 GB, an eighth on cards of 4.5 GB or less, and a Quality preset's never more than that: `gpu/vk/mirror_budget.h`) |

@@ -27,6 +27,7 @@ struct TestEngine {
         auto& s = *this;
         const unsigned preset = 0;
         const bool hdr = requested_hdr;
+        const bool other_size = false;   // (the largest render size: tests/dlss_feature_size_test.cpp)
         (void)native_aa;
         /* REUSE */
 
