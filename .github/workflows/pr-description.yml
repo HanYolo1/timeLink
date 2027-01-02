@@ -2,20 +2,24 @@
 # pull requests"): the status line, every section filled in, the measurements named by commit, every "Everyone" box
 # ticked (the rules: the opening comment of scripts/check_pr_description.py).
 # A PR in progress (a draft, or WIP: or [WIP] at the start of the title) passes with a notice: it is checked once it
-# is marked ready. Only the description is read, from the API, with main's script: the pull request's code is never
-# checked out, so pull_request_target, which also runs for pull requests from forks, is safe. No game data is involved.
+# is marked ready.
 #
-# `ready_for_review` is not one of the events: GitHub sends it when a draft is marked ready, but it does not send
-# `edited` with it, so a PR whose readiness is taken from the title alone is covered by `edited`, and a draft's check
-# runs again on the next push or edit.
+# Uses `pull_request` (GitHub blocks `pull_request_target` by default on public repositories since Dec 2026) with
+# read-only permissions and checks out the base commit (`base.sha`) so a PR runs the base branch's own checker and
+# template rather than untrusted PR code. No secrets or game data are involved.
 name: PR description
 
 on:
-  pull_request_target:
-    types: [opened, edited, synchronize, reopened]
+  pull_request:
+    types: [opened, edited, synchronize, reopened, ready_for_review]
 
 permissions:
   contents: read
+  pull-requests: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
 
 jobs:
   description:
@@ -25,6 +29,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ github.event.pull_request.base.sha }}
           persist-credentials: false
           sparse-checkout: |
             scripts/check_pr_description.py
@@ -37,4 +42,4 @@ jobs:
           PR_NUMBER: ${{ github.event.pull_request.number }}
         run: >-
           python3 -I scripts/check_pr_description.py --pr "$PR_NUMBER"
-          --repo "${{ github.repository }}" --server "${{ github.server_url }}"
+          --repo "$GITHUB_REPOSITORY" --server "$GITHUB_SERVER_URL"
