@@ -371,7 +371,7 @@ def main():
     check(present.index("vkWaitForFences(dev.device, 1, &f.done") < present.index("screenshot_collect(f.done);") <
           present.index("vkResetFences(dev.device, 1, &f.done)"), "a copy's fence is reset before it is collected")
     check("screenshot_abort(f.done);" in present and
-          present.index("vkQueueSubmit2(") < present.index("screenshot_abort(f.done);") < present.index("if (present_defer_into)"),
+          present.index("submit_or_retry(si, f.done)") < present.index("screenshot_abort(f.done);") < present.index("if (present_defer_into)"),
           "failed present submit does not abort copying screenshots")
     check("&r == &rows[kScreenshotRow]) screenshot_take(screenshots_folder)" in function(menu, "void menu_tick() {"),
           "Enter on Take a screenshot does not take one")

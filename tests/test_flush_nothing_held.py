@@ -36,7 +36,7 @@ def main():
     up = "pend_held.store(true, std::memory_order_release);"
     if replay.count(up) != 1 or up not in submit:
         raise SystemExit("pend_held is raised somewhere else than where submit_recording holds a submit")
-    lock, push, raised = (submit.index(x) for x in ("std::lock_guard lk(dev.present_mu);", "pend.cbs.push_back(cb[i]);", up))
+    lock, push, raised = (submit.index(x) for x in ("std::lock_guard lk(dev.present_mu, std::adopt_lock);", "pend.cbs.push_back(cb[i]);", up))
     mapped = submit.index("if (seq) map_recording();", raised)
     if not lock < push < raised < mapped:
         raise SystemExit("a held submit must be in the list, and said to be, under dev.present_mu, before its recording "

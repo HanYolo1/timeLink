@@ -4,6 +4,8 @@
 Without them the seed had no compute program at all, and each was translated and built the first time the game met it,
 2-18 s with the picture frozen on an RX 7700S. Synthetic data only, no game files. python -I -B tests/test_shader_census.py
 """
+import contextlib
+import io
 import os
 import struct
 import sys
@@ -94,7 +96,92 @@ def check_main_reads_them():
         raise SystemExit("main() does not hand BAHS, NDSR and NDVE containers to their readers")
 
 
+class FakeZstd:
+    """zstandard as the census uses it, without the package: these archives are not compressed (unpack), but the dictionaries'
+    file is always asked of it"""
+    class ZstdError(Exception):
+        pass
+
+    class ZstdDecompressor:
+        def decompress(self, data, max_output_size=0):
+            if data[:4] == sc.ZSTD:
+                raise FakeZstd.ZstdError("damaged")
+            return data
+
+
+def ndsr():
+    data = bytearray(0x600)
+    data[0:4] = b"NDSR"
+    struct.pack_into("<I", data, 0x0C, 2)
+    struct.pack_into("<IIII", data, 0x14, 0x100, CONTROL_SIZE << 4 | 6, 0x200, 0x100 << 4 | 7)
+    data[0x100:0x100 + CONTROL_SIZE] = control(5)
+    data[0x200:0x300] = code(9)
+    return bytes(data)
+
+
+def census(romfs, out):
+    """main() on this romfs: its exit status"""
+    argv, had = sys.argv, sys.modules.get("zstandard")
+    sys.argv, sys.modules["zstandard"] = ["shader_census.py", str(romfs), "--out", str(out)], FakeZstd
+    try:
+        with contextlib.redirect_stdout(io.StringIO()):
+            return sc.main()
+    finally:
+        sys.argv = argv
+        if had is None:
+            del sys.modules["zstandard"]
+        else:
+            sys.modules["zstandard"] = had
+
+
+def check_status():
+    """A list without a file or a container that did not read says so by its exit status: it was 0, as for a whole one"""
+    with tempfile.TemporaryDirectory() as d:
+        romfs, out = Path(d) / "romfs", Path(d) / "timeLink_shaders.bin"
+        for folder in ("Pack", "Lib", "Shader"):
+            (romfs / folder).mkdir(parents=True)
+        dictionaries = bytearray(0x40)
+        dictionaries[0:4] = b"SARC"
+        (romfs / "Pack" / "ZsDic.pack.zs").write_bytes(dictionaries)
+        (romfs / "Lib" / "net.pck.zs").write_bytes(ndsr())
+        if census(romfs, out) != 0:
+            raise SystemExit("a whole list does not say it is whole")
+        whole = out.read_bytes()
+        for what, data in (("file", sc.ZSTD + b"damaged"), ("container", b"BAHS")):
+            (romfs / "Shader" / "bad.sarc.zs").write_bytes(data)
+            if census(romfs, out) != sc.INCOMPLETE:
+                raise SystemExit("a list without a %s that did not read says it is whole" % what)
+            if out.read_bytes() != whole:
+                raise SystemExit("what did read is not in the list written without a damaged %s" % what)
+
+
+def check_stopped():
+    """A census stopped while it writes leaves the list that was there, and nothing beside it"""
+    with tempfile.TemporaryDirectory() as d:
+        out = Path(d) / "timeLink_shaders.bin"
+        out.write_bytes(b"the last build's list")
+
+        def stages():
+            yield 1, 0, b"control", b"code"
+            raise KeyboardInterrupt
+
+        class Stopped(list):
+            def __iter__(self):
+                return stages()
+
+        try:
+            sc.write_list(str(out), [(0,)], Stopped([None]))
+        except KeyboardInterrupt:
+            pass
+        else:
+            raise SystemExit("the stop was swallowed")
+        if out.read_bytes() != b"the last build's list" or os.listdir(d) != [out.name]:
+            raise SystemExit("a stopped census changed the list, or left its own behind: %r" % os.listdir(d))
+
+
 def main():
+    check_status()
+    check_stopped()
     check_sharc()
     check_ndsr()
     check_archives()

@@ -92,6 +92,17 @@ def check_save_user(timeLink):
         raise SystemExit("Core/Saves.cs's UserId differs from timeLink's player: " + expected)
 
 
+def check_forecast(timeLink):
+    """What Core/BuildHistory.cs reads of make_game.py's work and game folders, to say how long a build takes"""
+    source = (ROOT / "Core" / "BuildHistory.cs").read_text(encoding="utf-8")
+    tools = (timeLink / "nx2" / "make_game.py").read_text(encoding="utf-8")
+    for text in ("build_times.json", ".lift_key", ".timeLink_romfs", ".timeLink_exefs", "unpacked by this builder: ", "compile_seconds"):
+        if text not in source or text not in tools:
+            raise SystemExit("Core/BuildHistory.cs and nx2/make_game.py do not both name %r" % text)
+    if "TIMES_FORMAT = 1\n" not in tools:
+        raise SystemExit("make_game.py's build_times.json has another format: review Core/BuildHistory.cs")
+
+
 def check_translations():
     """The catalogs' texts are the window's, with their placeholders and plural forms (scripts/translations.py). A text a catalog
     lacks shows in English: said, not a failure"""
@@ -118,6 +129,7 @@ def main():
         check_languages(host)
         check_licences(host)
         check_save_user(host)
+        check_forecast(host)
     elif args.strict:
         raise SystemExit("--strict needs --timeLink <checkout of HanYolo1/timeLink>")
     dotnet = args.dotnet or shutil.which("dotnet") or (str(Path.home() / ".dotnet" / "dotnet")

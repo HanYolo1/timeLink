@@ -23,6 +23,7 @@ static void require(bool ok,const char* why) { if(!ok) { std::fprintf(stderr,"FA
 struct Allocation { std::vector<uint8_t> cpu,visible; };
 using VmaAllocation=Allocation*;
 struct { VkDevice device{}; VkQueue queue{}; VkPhysicalDeviceProperties props{}; std::mutex present_mu; } dev;
+void submit_turn() { dev.present_mu.lock(); }   // (vk_replay.cpp: the wait for the presents is not looked at here)
 std::map<VkBuffer,Allocation> buffers;
 uintptr_t serial=100;
 template<class T> T handle() { return reinterpret_cast<T>(++serial); }
@@ -62,7 +63,9 @@ void draw_flush_recording(int slot);
 VkCommandBuffer rec_cmd{};
 uint64_t rec_value=0,targets_serial=0;
 VkBuffer zero_buffer{}; VmaAllocation zero_alloc{};
-VkDescriptorPool make_pool() { return handle<VkDescriptorPool>(); }
+std::atomic<uint64_t> pools_extra{0}, pools_grown{0};
+uint32_t pool_shift_first() { return 1; }
+VkDescriptorPool make_pool(uint32_t = 0) { return handle<VkDescriptorPool>(); }
 VKAPI_ATTR VkResult VKAPI_CALL vkResetDescriptorPool(VkDevice,VkDescriptorPool,VkDescriptorPoolResetFlags) { return VK_SUCCESS; }
 VKAPI_ATTR void VKAPI_CALL vkDestroyDescriptorPool(VkDevice,VkDescriptorPool,const VkAllocationCallbacks*) {}
 struct Pass {}; Pass& pass() { static Pass p;return p; }
@@ -84,6 +87,7 @@ std::map<VkCommandBuffer,int> slots;
 bool texture_uploads_recorded() { return true; }
 void gprof_submitted(int,bool) {}
 void gpu_time_end(Recording&) {}
+void host_read_barrier(VkCommandBuffer) {}
 VKAPI_ATTR VkResult VKAPI_CALL vkEndCommandBuffer(VkCommandBuffer) { return VK_SUCCESS; }
 VkSemaphore timeline{},rec_timeline{};
 uint64_t rec_seq=0;
@@ -122,6 +126,7 @@ void queue_flush_locked() {
     VkSubmitInfo2 si{VK_STRUCTURE_TYPE_SUBMIT_INFO_2};si.commandBufferInfoCount=(uint32_t)pend.cbs.size();si.pCommandBufferInfos=pend.cbs.data();
     vkQueueSubmit2(dev.queue,1,&si,VK_NULL_HANDLE);pend.cbs.clear();
 }
+VkResult submit_or_retry(const VkSubmitInfo2& si, VkFence fence) { return vkQueueSubmit2(dev.queue, 1, &si, fence); }   // (its own check: test_submit_oom.py)
 /* SUBMIT */
 struct Job { Recording* r;int inits=0;bool uploads=true; };
 void submit_segments(std::vector<Job>& jobs) {

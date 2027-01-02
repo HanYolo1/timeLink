@@ -83,6 +83,37 @@ class Case(unittest.TestCase):
 
 
 class Discovery(Case):
+    def test_ownership_file_is_not_a_save_or_pending_work(self):
+        work = self.hs.parent.parent / "save-work"
+        work.mkdir()
+        lock = work / (UID + ".lock")
+        lock.touch()
+        (work / (UID + ".journal.failed")).write_bytes(b"retired")
+        self.assertEqual(oot.find_saves(work), {})
+        self.assertEqual(oot.find_saves(lock), {})
+        self.assertEqual(oot.find_saves(self.hs.parent.parent), {UID: str(self.hs)})
+        self.assertIsNone(oot.pending_commit(str(self.hs)))
+        with contextlib.redirect_stdout(io.StringIO()):
+            oot.copy_saves(str(self.hs), str(self.li), str(self.backups), False, False)
+        self.assertEqual((self.li / "option.sav").read_bytes(), b"option-HS")
+        self.assertTrue(lock.exists())
+        self.assertFalse(any(p.name.endswith(".lock") for p in self.li.rglob("*")))
+
+    def test_save_work_is_never_copied(self):
+        work = self.data / "timeLink" / "save-work" / UID
+        make_save(work, b"WORK")
+        self.assertEqual(oot.find_saves(work), {})
+        self.assertEqual(oot.find_saves(work.parent), {})
+        self.assertEqual(oot.find_saves(self.data / "timeLink"), {UID: str(self.hs)})
+        with self.assertRaisesRegex(oot.Fail, "working copy"):
+            oot.copy_saves(str(work), str(self.li), str(self.backups), False, True)
+        with self.assertRaisesRegex(oot.Fail, "working copy"):
+            oot.copy_saves(str(self.li), str(work), str(self.backups), False, True)
+        journal = work.with_name(UID + ".journal")
+        journal.write_text("R option.sav\nE\n")
+        with self.assertRaisesRegex(oot.Fail, "commit is waiting"):
+            oot.copy_saves(str(self.hs), str(self.li), str(self.backups), False, True)
+
     def test_every_entry_on_linux(self):
         make_save(eden_save(self.data / "eglantine"), b"EG")
         nx = self.home / "Games" / "Ocarina" / "profile" / "save" / ACCOUNT
@@ -311,6 +342,34 @@ class Copy(Case):
         code, out, err = self.run_main("export", "eglantine", "--to", str(portable))
         self.assertEqual(code, 0, err)
         self.assertEqual(tree(target), tree(self.hs))
+
+    def test_to_a_folder_with_no_save(self):
+        plain = self.tmp / "ootSaveBackup"
+        plain.mkdir()
+        (plain / "notes.txt").write_bytes(b"mine")
+        target = plain / oot.NEW_EXPORT
+        code, out, err = self.run_main("export", "--to", str(plain))
+        self.assertEqual(code, 0, err)
+        self.assertEqual(tree(target), tree(self.hs))
+        self.assertEqual(self.backup_dirs(), [])
+        # (the next export finds that save and replaces it, after a backup; an import finds it too)
+        code, out, err = self.run_main("export", "--to", str(plain))
+        self.assertEqual(code, 0, err)
+        self.assertEqual(sorted(p.name for p in plain.iterdir()), ["notes.txt", oot.NEW_EXPORT])
+        self.assertEqual(len(self.backup_dirs()), 1)
+        self.assertEqual(oot.find_saves(plain), {oot.NEW_EXPORT: str(target)})
+        self.assertEqual((plain / "notes.txt").read_bytes(), b"mine")
+
+    def test_no_new_save_in_an_emulator_or_a_save(self):
+        portable = self.tmp / "Portable"
+        (portable / "user" / "nand").mkdir(parents=True)
+        nx = self.tmp / "Ocarina"
+        (nx / "profile" / "save").mkdir(parents=True)
+        for folder in (portable, portable / "user", portable / "user" / "nand", nx, self.hs / "slot_00", self.tmp / "missing"):
+            before = tree(self.tmp)
+            code, out, err = self.run_main("export", "--to", str(folder))
+            self.assertEqual(code, 1, folder)
+            self.assertEqual(tree(self.tmp), before)
 
     def test_from_and_to_belong_to_their_command(self):
         with contextlib.redirect_stderr(io.StringIO()):

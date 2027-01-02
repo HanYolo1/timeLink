@@ -60,18 +60,18 @@ def main():
     copy = function(reactive, "bool copy_scene(")
     if copy.index("full_barrier(cmd);") > copy.index("vkCmdCopyImage("):
         raise SystemExit("copy_scene: the scene is copied without a barrier after its draws")
-    for part in ("VK_IMAGE_USAGE_TRANSFER_SRC_BIT", "color->samples != VK_SAMPLE_COUNT_1_BIT", "texture_destroy_generation()"):
+    for part in ("VK_IMAGE_USAGE_TRANSFER_SRC_BIT", "color->samples != VK_SAMPLE_COUNT_1_BIT", "keep_texture(color)"):
         if part not in copy:
             raise SystemExit("copy_scene: %s is gone" % part)
     mask = function(reactive, "bool mask(")
     for part, why in (("if (!wanted()) return false;", "it is made without RX_VK_REACTIVE"),
                       ("s.copied = false;", "a frame's copy is used by the next frame too"),
-                      ("s.scene_gen != texture_destroy_generation()", "a destroyed target may be read"),
+                      ("!kept_texture_stands(s.scene_kept, s.scene)", "a destroyed target may be read"),
                       ("s.width != width || s.height != height", "a copy of another size is read"),
                       ("descriptors_disturbed()", "the program's descriptors are not pushed again after its pass")):
         if part not in mask:
             raise SystemExit("reactive::mask: %s" % why)
-    if mask.index("s.scene_gen != texture_destroy_generation()") > mask.index("scene_view(s.scene"):
+    if mask.index("!kept_texture_stands(s.scene_kept, s.scene)") > mask.index("scene_view(s.scene"):
         raise SystemExit("reactive::mask: the target is read before it is known to be alive")
     # the shader's push constants are the ones vk_reactive.cpp pushes
     shader = (VK / "shaders" / "reactive_mask.comp").read_text(encoding="utf-8")

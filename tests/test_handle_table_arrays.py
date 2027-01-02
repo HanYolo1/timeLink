@@ -217,7 +217,7 @@ int main() {
             'shaderbatch translates with handle tables as live does')
     pointer = block(draw, 'bool handle_is_storage_pointer(')
     require(pointer, 'if (d.handle_is_pointer_word) return true;', 'a pointer word binds no texture')
-    require(draw, 'stage_handles(s, st, d.handle_program, d.count, table.data());', 'the draw binds every entry of a handle table')
+    require(draw, 'table_handles(s, st, d.handle_program, d.count, table.data(), p.key);', 'the draw binds every entry of a handle table')
     require(draw, 'is_table && view && tex && d.is_depth && !is_depth_format(tex->format)',
             'a table entry naming a colour texture for a depth comparison binds nothing')
     require(draw, 'if (is_table && k + 1 == d.count && view) {',

@@ -312,3 +312,89 @@ dump, the runtime made game-neutral, the stage-1 tools checked on MKW's dump as 
   output, a 240 Hz compositor and `RX_VK_IMMEDIATE=1` left the wait as it was.)
 - Measuring on this PC: two runs of the same build vary by 10% and more (other work on the machine); fps differences under that
   need many alternating runs. `chain.py`'s stretches are steadier: they say which part moved.
+
+## 13. Frame generation's presents, as rules
+
+Checked 2026-11-16 (Windows 11, RTX 5090, NVIDIA 621.24, 5120x2160 at 165 Hz with G-Sync, DLSS Frame Gen at 3x and 4x,
+PresentMon 2.3.0). Each fault these rules keep away looked like frame generation turned off: the FPS
+counter and the display thread's own counts said the frames were made and on time, and the screen showed the game's frame
+rate. `tests/test_framegen_fixed_pace.py` runs the timing functions through a model of the display loop.
+
+1. **Frame pacing is measured on the screen, not in the log.** The display thread's `frame interpolation: ... shown on time`
+   and `shown apart` counts are its present calls. After the call a present can still wait for the GPU: on 2026-11-16 the
+   log had no late frame while PresentMon showed 32% (3x) and 45% (4x) of the frames on the screen under 2 ms. Read
+   PresentMon's `DisplayedTime` (the share under 2 ms, its p10 to p90) and, for where a frame waited, `DisplayLatency` against
+   `CPUBusy` (the call) and `GPULatency` + `GPUTime` (its GPU work). The method: the measure skill,
+   `.claude/skills/measure/SKILL.md`.
+2. **A fixed multiplier's set is shown on the game's timeline, in every present mode** (`gpu/vk/vk_framegen.cpp`
+   `fixed_on_timeline`, `fixed_dues`, `pace_lead`), whatever Frame pacing says. An immediate (V-Sync Off) swapchain shows
+   each present at once: a set presented as it came (its made frames and the game's within a millisecond) showed the
+   game's frame and hardly the made ones. Evenly apart (the smoothed frame time over the set) the motion stutters as much
+   as the game's frame times vary; on the game's timeline each frame moves as far as its time. Under FIFO (V-Sync On) a VRR
+   display shows each present when it comes, one a refresh at most: as they came, a set's frames were a refresh apart and
+   its last one waited for the next set (3x at 60 fps on 240 Hz: 4.2, 4.2 and 8.3 ms), so there a frame goes at its time
+   but no sooner than a refresh after the one before was given (`fifo_slot`). `RX_VK_FG_TIMELINE=0` gives the old way
+   back, for an A/B.
+   - The game's timeline is the game's thread's presents (`fixed_clock`, the time `present` in `vk_replay.cpp` was
+     called), not the render thread's hand-over of the frame. The hand-over comes after the main thread's signal and the
+     frame's replay, a few milliseconds later and several times less even, and the screen follows whichever the set's
+     times are taken from. So the presents give the intervals and the hand-over's lag after them, smoothed, the phase:
+     the GPU's delay (rule 3) then takes up only how much the lag varies, and stays under a game frame even when the lag
+     is near one. A set whose present is not known is put at its hand-over, the lag kept.
+   - That holds while the game runs at its cap. Below it, the game's thread waits in its present: for the main thread's
+     signal that the frame's data is written, then for room in the render thread's queue. Each present then comes the
+     game's own work after the present before let it go, and sets placed on them take in how both vary. `fixed_clock`
+     smooths how long the thread waited in its present (`game_wait`, from the present's time to its job in the queue,
+     taken in `enqueue`): over 1 ms the sets are at their hand-over, under 0.5 ms they go back on the presents. Without
+     the render thread (`RX_VK_ASYNC=0`) no wait is taken and the sets stay on the presents.
+     `RX_VK_FG_GAME_CLOCK=0` takes the times from the hand-over for an A/B.
+3. **The GPU's delay is fed back only from sets taken as they came** (`pace_delay`, `display_main`'s `as_came`). A set's
+   frames are done with the game frame's GPU work, so its times wait for that (`fg.late_ns`). A set whose copies went to the
+   GPU late for another reason (no swapchain image free, the display thread busy with the set before) would raise the delay
+   by its own lateness, which sends the next set's copies later still: at 4x it ran to a whole game frame.
+   Nor from a set after a long game frame, on the game's timeline or in the hand-overs (`pace_feeds`): it came early or
+   late by that frame, not by the GPU.
+4. **A set presented ahead needs a frame slot per frame of both sets in flight, and two sets' spare swapchain images**
+   (`gpu/vk/vk_replay.cpp` `present_slots_for`, `gpu/vk/vk_main.cpp` `create_swapchain`, `present_ahead_wanted`). Each present
+   waits for the copy last made in its slot: with fewer slots than a set's frames, its 4th copy waited for its own first
+   copy, and with a slot per frame of one set the next set's copy k waited for the shown set's copy k, each so for all the
+   game's work queued before it, while frames of the shown set were due. The slot count is the swapchain's
+   (`dev.swap_slots`), set when it is made for its sets, in every present mode; `RX_VK_FG_TIMELINE=0` keeps 3. An app may hold at most
+   imageCount - minImageCount acquired images (an NVIDIA surface: 8 images, 6 spare): the next set's copies go as images
+   come free (`copy_up_to`), never all or none.
+5. **A present waits on the queue it is made on.** On the replay's graphics queue it waits behind the game's next frame (3 to
+   12 ms at 5120x2160), and a second queue of the graphics family takes turns with it on the GPU. A compute family's queue
+   runs beside it (`RX_VK_PRESENT_QUEUE=1`, `vk_main.cpp` `create_device`): 0.1% of the frames under 2 ms, on the screen 4.9
+   to 6.9 ms apart at 3x (p10 to p90). It is off by default since it gave a black screen on an RTX 4090 with an early 621
+   driver, and hung the GPU of an RTX 5070 Ti on 621.47 as DLSS Frame Gen started); turning it on for everyone needs that fault
+   found first. A present on the replay's queue also holds that queue's lock, and the game's submits wait for it: where they are
+   seen to (`gpu/vk/present_lock.h`), NVIDIA on Windows, the presents move to the second queue of the graphics family. Its presents
+   may still take turns on the GPU, but the game's submits go out meanwhile.
+6. **Under FIFO the made frames do not queue** (`gpu/vk/vk_framegen.cpp` `fifo_catch_up`, `fifo_pick`,
+   `gpu/vk/vk_reflex.cpp` `fifo_min_interval_us`). FIFO shows one frame a refresh: when the game's frame rate times the
+   multiplier passes the refresh, the frames queue in the sets taken ahead and their refresh slots, the game is held
+   back, and each game frame reaches the screen later and later (RTX 5090, 165 Hz: 3x, 40 to 51 ms after its hand-over
+   before the timeline under FIFO and 65 to 82 ms with it; at 2x under the refresh, 15 and 22 ms; 6x, the game held to
+   27.5 game frames a second (45.7 with V-Sync Off) and each game frame presented 138 ms after its hand-over). FIFO's catch-up (`display_main`'s `take`): a set
+   whose game frame, its last, would be shown over a refresh after its own time keeps the most frames that bring it
+   within one, the ones left out spread over the set so the picture moves in even steps (6x with 3 shown: the 2nd, 4th
+   and 6th), and their copies are not made, so no image is held for them. Past the refresh the screen then shows 160 to
+   165 frames a second at 165 Hz, each game frame within a refresh of its time, the game at its own rate (the model in
+   `tests/test_framegen_fixed_pace.py`: 3x, 4x and 6x at 33 to 60 game frames a second; in the game, 6x: the game at
+   52 to 55 frames a second and each game frame on screen 46 to 52 ms after its hand-over). At most all but one made frame is left out:
+   at 2x the one made frame stays, as a set of one frame is not presented ahead. The GPU's delay is fed back against
+   the set's first frame whichever frames are shown: a copy takes as long for any of them, and against the first one
+   shown 6x ran the delay down to 0, so its frames came due before their copies and a frame more a set was left out.
+   A set on the game's presents whose game frame was due before the render thread handed it over (as with a present held
+   in the replay) is measured from where its hand-over puts that frame, as with `RX_VK_FG_GAME_CLOCK=0`: measured from a
+   time already past it left all its made frames out but one.
+   Where Windows gives a refresh the display does not take (a streaming host's virtual display at 1000 Hz, a 120 Hz
+   stream), none of that sees the queue. There the presents' own calls do (`full_queue_note`): 24 in a row that wait over
+   half of their time, and the next set leaves one made frame out, at 2x too (`RX_VK_FG_DRAIN=0`: never).
+   For a G-SYNC or
+   FreeSync display, `RX_VK_FG_FIFO_CAP=1` has NVIDIA Reflex's sleep, while frames are made, hold the game to the
+   multiplier's share of refresh - refresh²/3600 frames a second (157 at 165 Hz: 52.5 game frames at 3x), as NVIDIA's
+   own Reflex keeps a G-SYNC display under the refresh with V-Sync (with the first catch-up, 3x on 165 Hz: 29 ms on
+   screen with a 60 cap against main's 45 to 51 before the timeline under FIFO, and 39 uncapped against 33 to 40). It is off by default: a
+   display of a fixed refresh then has refreshes without a new frame (7 a second at 165 Hz), and the game cannot tell
+   the two apart.

@@ -185,9 +185,8 @@
   "Keep timeLink's game settings (option.sav)": "Mantieni le impostazioni di gioco di timeLink (option.sav)",
   "Backup first, to {0}": "Prima un backup, in {0}",
   "Nothing there yet to back up.": "Ancora niente di cui fare il backup.",
-  "Close the game first.": "Prima chiudi il gioco.",
-  "Close the game and the emulator first.": "Prima chiudi il gioco e l'emulatore.",
-  "Close the game and {0} first.": "Prima chiudi il gioco e {0}.",
+  "Close {0} first.": "Prima chiudi {0}.",
+  "Nothing is replaced: there is no save there yet.": "Non viene sostituito nulla: lì non c'è ancora nessun salvataggio.",
   " (profile {0}…)": " (profilo {0}…)",
   "Saves imported from {0}": "Salvataggi importati da {0}",
   "Saves exported to {0}": "Salvataggi esportati verso {0}",
@@ -640,5 +639,9 @@
   "Folders you chose elsewhere stay where they are. Taskbar pins and streaming apps need the new path from you.": "Le cartelle che hai scelto altrove restano dove sono. Per le icone aggiunte alla barra delle applicazioni e le app di streaming devi indicare tu il nuovo percorso.",
   "Move": "Sposta",
   "Moving…": "Spostamento…",
-  "Move to another folder…": "Sposta in un'altra cartella…"
+  "Move to another folder…": "Sposta in un'altra cartella…",
+  "Keep texture memory reserved": "Mantieni riservata la memoria delle texture",
+  "Recommended for your GPU": "Consigliato per la tua GPU",
+  "Fewer stutters where new areas load on AMD cards. Uses more memory: up to 15% of your graphics card's, held in Windows' memory all session.": "Meno scatti al caricamento di nuove zone sulle schede AMD. Usa più memoria: fino al 15% di quella della scheda video, tenuta nella memoria di Windows per tutta la sessione.",
+  "Frees that memory when Windows runs low. AMD cards may stutter where new areas load.": "Libera quella memoria quando Windows ne ha poca. Le schede AMD possono scattare al caricamento di nuove zone."
 }

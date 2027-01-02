@@ -171,9 +171,8 @@
   "Keep timeLink's game settings (option.sav)": "timeLink のゲーム設定（option.sav）を残す",
   "Backup first, to {0}": "先に {0} にバックアップ",
   "Nothing there yet to back up.": "バックアップするものはまだありません。",
-  "Close the game first.": "先にゲームを閉じてください。",
-  "Close the game and the emulator first.": "先にゲームとエミュレーターを閉じてください。",
-  "Close the game and {0} first.": "先にゲームと {0} を閉じてください。",
+  "Close {0} first.": "先に {0} を閉じてください。",
+  "Nothing is replaced: there is no save there yet.": "置き換わるものはありません。そこにはまだセーブデータがありません。",
   " (profile {0}…)": "（プロファイル {0}…）",
   "Saves imported from {0}": "{0} からインポートしたセーブデータ",
   "Saves exported to {0}": "{0} にエクスポートしたセーブデータ",
@@ -604,5 +603,9 @@
   "Folders you chose elsewhere stay where they are. Taskbar pins and streaming apps need the new path from you.": "別の場所に選んだフォルダーは、そのまま残ります。タスクバーのピン留めとストリーミングアプリには、新しいパスをご自分で設定してください。",
   "Move": "移動",
   "Moving…": "移動中…",
-  "Move to another folder…": "別のフォルダーへ移動…"
+  "Move to another folder…": "別のフォルダーへ移動…",
+  "Keep texture memory reserved": "テクスチャ用メモリを確保したままにする",
+  "Recommended for your GPU": "お使いの GPU におすすめ",
+  "Fewer stutters where new areas load on AMD cards. Uses more memory: up to 15% of your graphics card's, held in Windows' memory all session.": "AMD のカードで新しいエリアを読み込むときのカクつきが減ります。その分メモリを多く使います（グラフィックカードのメモリの最大 15% を、プレイ中ずっと Windows のメモリに確保）。",
+  "Frees that memory when Windows runs low. AMD cards may stutter where new areas load.": "Windows のメモリが不足すると、そのメモリを解放します。AMD のカードでは新しいエリアの読み込み時にカクつくことがあります。"
 }

@@ -39,8 +39,11 @@ Hookshot's own saves stay exactly as they were: nothing in its folders is moved 
 ## Export a save from timeLink
 
 1. Start the emulator you're going to, save once so its folders exist, then quit it. Close timeLink too.
-2. On the **Saves** page, choose **Export to emulator**, and pick the emulator, or **Choose a folder** for anywhere else.
+2. On the **Saves** page, choose **Export to emulator**, and pick the emulator, or **Another folder** for anywhere else.
 3. Open the emulator and load your slot.
+
+To keep a copy of your own, export to **Another folder**: in a folder that holds no save yet, the launcher makes a
+`timeLink save` folder and leaves the rest alone. Exporting there again replaces that copy, after a backup.
 
 The emulator's save is backed up before it's replaced. The launcher doesn't export to Hookshot; the
 [save script](#for-advanced-users-the-save-script) can.
@@ -58,6 +61,9 @@ The emulator's save is backed up before it's replaced. The launcher doesn't expo
 |---|---|---|
 | Windows | `<game folder>\user\save\` (the game folder is `%USERPROFILE%\Games\timeLink` unless you chose another) | `%LOCALAPPDATA%\timeLink\oot-save-backups` |
 | Linux and Steam Deck | `~/.local/share/timeLink/save/` | `~/.local/share/oot-save-backups` |
+
+The `save-work` folder beside `save` is the game's working copy: the game writes there first, and a finished save then goes
+into `save` whole. Leave it alone, and copy only `save`.
 
 To keep your own copy, copy the save folder while the game is closed. Keep save files private.
 

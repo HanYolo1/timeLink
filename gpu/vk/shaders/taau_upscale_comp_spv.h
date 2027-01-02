@@ -1,3 +1,4 @@
+// Generated from taau_upscale.comp; SHA-256: 016508fa3952be8c903c62eb834a32306eb3fc1463a0060014ead142a20ab574
 	// 1116.6.0
 	 #pragma once
 const uint32_t TAAU_UPSCALE_COMP_SPV[] = {

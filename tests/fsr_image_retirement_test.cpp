@@ -15,6 +15,7 @@
 #include <vector>
 using VmaAllocation = void*;
 struct { VkDevice device{}; VkQueue queue{}; std::mutex present_mu; } dev;
+void submit_turn() { dev.present_mu.lock(); }   // (vk_replay.cpp: the wait for the presents is not looked at here)
 VkSemaphore timeline = reinterpret_cast<VkSemaphore>(uintptr_t(1));
 uint64_t signaled = 20, gpu_done = 0, cpu_frames = 1;
 struct Bundle { uint64_t required; unsigned views = 0; bool image = false; };
@@ -81,6 +82,7 @@ void note_timeline_sent(uint64_t) {}
 bool memory_sparse_wait(VkSemaphoreSubmitInfo*) { return false; }   // (vk_memory.cpp: no sparse mirror binds here)
 uint64_t oldest_unfinished() { return oldest; }
 #define PROF(x) ((void)0)
+void host_read_barrier(VkCommandBuffer) {}
 VKAPI_ATTR VkResult VKAPI_CALL vkEndCommandBuffer(VkCommandBuffer) { return VK_SUCCESS; }
 struct Queued { std::vector<uintptr_t> uses; uint64_t signal = 0; };
 std::deque<Queued> queued;
@@ -113,6 +115,7 @@ inline uint64_t produced() { return 0; }
 struct OwnSlot { OwnSlot() {} ~OwnSlot() {} };   // (a scope, as the real one)
 }   // namespace rec
 uint64_t rec_end_pos[64];   // (vk_replay.cpp: each slot's end in the recorder's ring)
+VkResult submit_or_retry(const VkSubmitInfo2& si, VkFence fence) { return vkQueueSubmit2(dev.queue, 1, &si, fence); }   // (its own check: test_submit_oom.py)
 // PRODUCTION
 void retire(uintptr_t id, uint64_t required) {
     bundles[id].required = required;
