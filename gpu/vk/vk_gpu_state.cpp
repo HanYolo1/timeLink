@@ -1,17 +1,25 @@
 // (timelink) The NVIDIA card's state in the log beside the GPU's times (every 600 presents): its clocks, how busy it and its video
 // encoder are, and why its clocks are held back. A frame's GPU time says nothing of those: the same scene takes half as long again
 // at a laptop's or an idle desktop's clocks, or while a streaming host encodes the picture. Through NVML, which NVIDIA's driver
-// installs (nvml.dll in System32): asked on a worker thread, only reads, nothing without it. RX_VK_GPU_STATE=0: not asked
+// installs (nvml.dll in System32): asked on a worker thread, only reads, nothing without it. And whose work it does, this program's,
+// Windows' desktop's or a streaming host's, from Windows' own counters, on any card (gpu_programs.h). RX_VK_GPU_STATE=0: not asked
 #include "vk_internal.h"
 
 #include <atomic>
 #include <cstdlib>
 #include <cstring>
+#include <map>
 #include <string>
+#include <utility>
+#include <vector>
 #ifdef _WIN32
 #include <windows.h>
+#include <pdh.h>
+#include <pdhmsg.h>
+#include <tlhelp32.h>
 #endif
 
+#include "gpu_programs.h"
 #include "vk_jobs.h"
 
 namespace mkwvk {
@@ -77,16 +85,79 @@ void ask() {
     logf("vk: the GPU now: %u MHz of %u, memory %u MHz; busy %u%%, its video encoder %u%% (every program's work); clocks held by: %s", core,
          core_max, memory, u.gpu, encoder, held.empty() ? "nothing" : held.c_str());
 }
+/// pdh.dll's functions, and one query of every program's GPU engines kept open: each ask gives the time since the one before
+struct Counters {
+    decltype(&PdhCollectQueryData) collect = nullptr;
+    decltype(&PdhGetFormattedCounterArrayA) values = nullptr;
+    PDH_HQUERY query = nullptr;
+    PDH_HCOUNTER counter = nullptr;
+    bool ok = false;
+};
+Counters open_counters() {
+    Counters c;
+    const HMODULE m = LoadLibraryExA("pdh.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
+    if (!m) return c;
+    const auto get = [&](auto& f, const char* name) {
+        f = reinterpret_cast<std::remove_reference_t<decltype(f)>>(reinterpret_cast<void*>(GetProcAddress(m, name)));
+        return f != nullptr;
+    };
+    decltype(&PdhOpenQueryA) open_query = nullptr;
+    decltype(&PdhAddEnglishCounterA) add = nullptr;   // (the English name: Windows' own language does not matter)
+    c.ok = get(open_query, "PdhOpenQueryA") && get(add, "PdhAddEnglishCounterA") && get(c.collect, "PdhCollectQueryData") &&
+           get(c.values, "PdhGetFormattedCounterArrayA") && open_query(nullptr, 0, &c.query) == ERROR_SUCCESS &&
+           add(c.query, "\\GPU Engine(*)\\Utilization Percentage", 0, &c.counter) == ERROR_SUCCESS;
+    return c;
+}
+void ask_programs() {
+    static const Counters c = open_counters();   // (one worker at a time: gpu_state_log)
+    static bool first = true;
+    if (!c.ok || c.collect(c.query) != ERROR_SUCCESS || std::exchange(first, false)) return;
+    DWORD bytes = 0, count = 0;
+    constexpr DWORD kFormat = PDH_FMT_DOUBLE | PDH_FMT_NOCAP100;
+    if (c.values(c.counter, kFormat, &bytes, &count, nullptr) != (PDH_STATUS)PDH_MORE_DATA || !bytes) return;
+    std::vector<PDH_FMT_COUNTERVALUE_ITEM_A> items(bytes / sizeof(PDH_FMT_COUNTERVALUE_ITEM_A) + 1);   // (the names lie behind them)
+    bytes = (DWORD)(items.size() * sizeof items[0]);
+    if (c.values(c.counter, kFormat, &bytes, &count, items.data()) != ERROR_SUCCESS) return;
+    std::vector<gpu_programs::Counter> counters;
+    for (DWORD i = 0; i < count; i++)
+        if (items[i].szName && (items[i].FmtValue.CStatus == PDH_CSTATUS_VALID_DATA || items[i].FmtValue.CStatus == PDH_CSTATUS_NEW_DATA))
+            counters.push_back({items[i].szName, items[i].FmtValue.doubleValue});
+    std::map<uint32_t, std::string> names;   // (from a snapshot: a service's own process would not let its name be asked)
+    const HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+    if (snap != INVALID_HANDLE_VALUE) {
+        PROCESSENTRY32 p{};
+        p.dwSize = sizeof p;
+        for (BOOL more = Process32First(snap, &p); more; more = Process32Next(snap, &p)) names[p.th32ProcessID] = p.szExeFile;
+        CloseHandle(snap);
+    }
+    const gpu_programs::Use u = gpu_programs::add_up(counters, GetCurrentProcessId(), names);
+    if (u.found)
+        logf("vk: the GPU's work by program since the last such line (%% of the time: 3D/compute/copy/video encoder): %s",
+             gpu_programs::line(u).c_str());
+}
+/// Windows' commit limit, RAM and the page file together, and how much of it all programs hold: near it the texture cache shrinks
+/// (RX_VK_COMMIT_RESERVE_MB), and a small page file looks like a memory leak
+void commit_log() {
+    MEMORYSTATUSEX m{};
+    m.dwLength = sizeof m;
+    if (!GlobalMemoryStatusEx(&m)) return;
+    const auto mb = [](uint64_t b) { return (unsigned long long)(b >> 20); };
+    logf("vk: Windows' commit: %llu of %llu MB in use by every program (%llu MB of RAM, a page file of %llu MB)",
+         mb(m.ullTotalPageFile - m.ullAvailPageFile), mb(m.ullTotalPageFile), mb(m.ullTotalPhys),
+         mb(m.ullTotalPageFile > m.ullTotalPhys ? m.ullTotalPageFile - m.ullTotalPhys : 0));
+}
 }   // namespace
 #endif
 
 void gpu_state_log() {
 #ifdef _WIN32
-    static const bool on = dev.props.vendorID == 0x10DE && !(getenv("RX_VK_GPU_STATE") && !atoi(getenv("RX_VK_GPU_STATE")));
+    static const bool on = !(getenv("RX_VK_GPU_STATE") && !atoi(getenv("RX_VK_GPU_STATE")));
     static std::atomic<bool> busy{false};
     if (!on || busy.exchange(true)) return;
     jobs_push([] {
-        ask();
+        if (dev.props.vendorID == 0x10DE) ask();
+        ask_programs();
+        commit_log();
         busy = false;
     });
 #endif

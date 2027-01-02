@@ -56,6 +56,7 @@
 #include "texture_reserve.h"
 #include "evict_reason.h"
 #include "upload_tune.h"
+#include "upload_copies.h"
 #include "keep_rendered.h"
 #include "target_overlap.h"
 #include "host_shaders/block_linear_unswizzle_2d_comp_spv.h"
@@ -533,6 +534,27 @@ Staging staging(uint64_t n, uint64_t align = 256) {
         logf("vk: staging arenas: %zu (%llu MB in this one)", arenas.size(), (unsigned long long)(a.size >> 20));
     return {a.buffer, 0, a.mapped, a.allocation};
 }
+
+// (timeLink) The copies into the staging made by other threads, done before the recording is submitted: upload_copies.h.
+// RX_VK_UPLOAD_THREADS=<n>: that many; 0: none, each copy made on the render thread where its upload is recorded, as before
+UploadCopies& copies_bg() {
+    static UploadCopies& c = *[] {   // (never destroyed: its threads are detached)
+        auto* made = new UploadCopies;
+        const char* e = getenv("RX_VK_UPLOAD_THREADS");
+        const unsigned n = UploadCopies::workers_for(std::thread::hardware_concurrency(), e ? std::max(0, atoi(e)) : -1);
+        made->start(n);
+        if (n) logf("vk: texture uploads are copied on %u threads beside the render thread (RX_VK_UPLOAD_THREADS=0: on it)", n);
+        else logf("vk: texture uploads are copied on the render thread");
+        return made;
+    }();
+    return c;
+}
+// (a parallel replay's segments are submitted one by one while others record: their copies are made in place)
+bool copies_on() { return !par_active.load(std::memory_order_relaxed) && copies_bg().on(); }
+struct StagedRange { VmaAllocation allocation; uint64_t offset, bytes; };
+std::vector<StagedRange> staged_bg;   // (written by other threads: flushed once they are done)
+int64_t copies_wait_ns = 0;
+thread_local int64_t bg_bytes = 0;   // (handed over by this thread so far)
 
 // ---- the GPU ASTC decoder (Eden's) ----
 struct AstcPush {
@@ -1047,7 +1069,9 @@ bool upload_astc_gpu(Texture& tex, uint64_t total, const Ranges* dirty) {
     std::vector<uint8_t> scratch;
     // (timeLink: a big array's layers on several threads: the terrain's two of 56 MB took 17 to 38 ms of the render thread each as an
     // area came in. Only what is read in place: a layer gathered into the scratch is copied before the next one takes it)
-    const uint32_t nthreads = upload_tune::copy_threads(tail * layers.size(), std::thread::hardware_concurrency());
+    // With other threads for the copies (upload_copies.h) they are only handed over here
+    const bool later = copies_on() && tail * layers.size() >= UploadCopies::kSmall;
+    const uint32_t nthreads = later ? 2 : upload_tune::copy_threads(tail * layers.size(), std::thread::hardware_concurrency());
     struct Piece { uint8_t* to; const uint8_t* from; uint64_t n; };
     std::vector<Piece> pieces;
     for (size_t k = 0; k < layers.size(); k++) {
@@ -1058,7 +1082,16 @@ bool upload_astc_gpu(Texture& tex, uint64_t total, const Ranges* dirty) {
         if (nthreads > 1 && from != scratch.data()) pieces.push_back({s.data + k * tail, from, n});
         else std::memcpy(s.data + k * tail, from, n);
     }
-    if (!pieces.empty()) {
+    uint64_t queued_bytes = 0;
+    if (later && !pieces.empty()) {   // (pieces of a few layers, 1 MB or more each)
+        for (size_t a = 0; a < pieces.size();) {
+            std::vector<Piece> some;
+            uint64_t bytes = 0;
+            while (a < pieces.size() && bytes < (1u << 20)) bytes += pieces[a].n, some.push_back(pieces[a++]);
+            queued_bytes += bytes;
+            copies_bg().add([some = std::move(some)] { for (const Piece& p : some) std::memcpy(p.to, p.from, p.n); }, bytes);
+        }
+    } else if (!pieces.empty()) {
         std::atomic<size_t> next{0};
         const auto work = [&] {
             for (size_t i; (i = next.fetch_add(1, std::memory_order_relaxed)) < pieces.size();)
@@ -1070,7 +1103,8 @@ bool upload_astc_gpu(Texture& tex, uint64_t total, const Ranges* dirty) {
         for (std::thread& t : pool) t.join();
     }
     const uint64_t staged = tail * layers.size();
-    flush_mapped_range(s.allocation, s.offset, staged);   // (encoded blocks read by the GPU decoder, not necessarily coherent)
+    if (queued_bytes) staged_bg.push_back({s.allocation, s.offset, staged}), bg_bytes += (int64_t)queued_bytes;
+    else flush_mapped_range(s.allocation, s.offset, staged);   // (encoded blocks read by the GPU decoder, not necessarily coherent)
     st_bytes += (int64_t)staged;
     VkCommandBuffer cmd = upload_cmd();
     vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, astc_pipe);
@@ -1481,9 +1515,11 @@ bool upload_inner(Texture& tex, const Ranges* dirty);
 bool upload(Texture& tex, const Ranges* dirty) {
     const auto t0 = std::chrono::steady_clock::now();
     up_route = UP_CPU;
+    const int64_t bg0 = bg_bytes;
     const bool ok = upload_inner(tex, dirty);
     const int64_t ns = std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - t0).count();
-    frame_upload_ns.fetch_add(ns, std::memory_order_relaxed);
+    // (upload_defer's budget counts the copies handed over too, as if made at 16 GB/s: what one frame takes on stays bounded)
+    frame_upload_ns.fetch_add(ns + (bg_bytes - bg0) / 16, std::memory_order_relaxed);
     std::lock_guard lk(up_mu);
     UpStat& u = up_frame[up_route];
     u.n++, u.bytes += (int64_t)tex.guest_size, u.ns += ns;
@@ -1655,6 +1691,7 @@ bool upload_inner(Texture& tex, const Ranges* dirty) {
                     copies.clear();
                 }
                 buffer = st.buffer;
+                bool in_bg = false;   // (its texels come from another thread, before the submit)
                 uint8_t* out = st.data;
                 uint8_t* blocks = (tex.astc || widen_from) ? (lin.resize(block_bytes), lin.data()) : out;
                 if (linear) {
@@ -1685,7 +1722,23 @@ bool upload_inner(Texture& tex, const Ranges* dirty) {
                         src = scratch.data();
                     }
                     const auto u0 = std::chrono::steady_clock::now();
-                    if (nthreads > 1) {
+                    // (timeLink: read in place, written straight to the staging, and nothing here looks at the texels after: other
+                    // threads unswizzle it while the render thread goes on, a big one by rows. upload_copies.h)
+                    if (src && src != scratch.data() && blocks == out && !tex.sparse && block_bytes >= UploadCopies::kSmall && copies_on()) {
+                        const uint64_t out_row = (uint64_t)g.tw * rows_per * src_bpb;   // (bytes per GOB-block row)
+                        const bool split = g.td == 1 && !g.tile_d;
+                        const uint32_t step = split ? (uint32_t)std::max<uint64_t>(1, (2u << 20) / row_bytes) : nrow;
+                        for (uint32_t a = 0; a < nrow; a += step) {
+                            const uint32_t h = split ? std::min(th - a * rows_per, step * rows_per) : th;
+                            const uint64_t n_out = (uint64_t)g.tw * h * g.td * src_bpb;
+                            copies_bg().add([=, to = blocks + a * out_row, rows = src + (uint64_t)a * row_bytes,
+                                             n_in = need - (uint64_t)a * row_bytes] {
+                                Tegra::Texture::UnswizzleTexture(std::span<uint8_t>(to, n_out), std::span<const uint8_t>(rows, n_in),
+                                                                 (u32)src_bpb, g.tw, h, g.td, g.tile_h, g.tile_d, 1);
+                            }, n_out);
+                        }
+                        in_bg = true;
+                    } else if (nthreads > 1) {
                         const uint64_t out_row = (uint64_t)g.tw * rows_per * src_bpb;   // (bytes per GOB-block row)
                         const uint32_t per = (nrow + nthreads - 1) / nthreads;
                         const uint32_t chunk = (uint32_t)std::max<uint64_t>(1, (8u << 20) / row_bytes);
@@ -1792,7 +1845,8 @@ bool upload_inner(Texture& tex, const Ranges* dirty) {
                             }
                     if (!some) continue;
                 }
-                flush_mapped_range(st.allocation, st.offset, out_bytes);   // (all CPU conversion workers joined before publication)
+                if (in_bg) staged_bg.push_back({st.allocation, st.offset, out_bytes}), bg_bytes += (int64_t)out_bytes;
+                else flush_mapped_range(st.allocation, st.offset, out_bytes);   // (all CPU conversion workers joined before publication)
                 VkBufferImageCopy c{};
                 c.bufferOffset = st.offset;
                 c.bufferRowLength = tex.astc ? g.w : g.tw * tex.block_w;
@@ -2457,7 +2511,17 @@ void texture_begin_recording(VkCommandBuffer upload, uint64_t value) {
 VkCommandBuffer upload_command_buffer() {
     return upload_cmd();
 }
+/// (timeLink) The staging this recording's uploads read is whole: the copies other threads make are done, and seen by the GPU
+void texture_copies_wait() {
+    if (par_active.load(std::memory_order_relaxed) || staged_bg.empty()) return;   // (a segment's worker has none: copies_on)
+    const auto t0 = std::chrono::steady_clock::now();
+    copies_bg().wait();
+    for (const StagedRange& r : staged_bg) flush_mapped_range(r.allocation, r.offset, r.bytes);
+    staged_bg.clear();
+    copies_wait_ns += std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - t0).count();
+}
 bool texture_uploads_recorded() {
+    texture_copies_wait();
     if (memory_rb_refresh(up_cmd)) up_used = true;   // (PR 430: readback pages from guest memory, last of the uploads)
     memory_table_flush();   // (vk_memory.cpp: the page table's changes, after this recording's mirror copies)
     if (up_used) full_barrier(up_cmd);   // (before the recording that reads them)
@@ -4222,6 +4286,13 @@ void texture_memory_refused() { memory_refused.store(true, std::memory_order_rel
 void texture_frame(uint64_t completed) {
     const TraceTimer timed{st_texture_frame_ns};   // (timeLink: the frame trace's tex_frame_ms)
     upload_frame_report();
+    if (frame_no % 3600 == 0) {
+        uint64_t copies = 0, bytes = 0;
+        copies_bg().take_counts(&copies, &bytes);
+        if (copies) logf("vk: texture copies beside the render thread (3600 frames): %llu, %llu MB; it waited %.1f ms for them in all",
+                         (unsigned long long)copies, (unsigned long long)(bytes >> 20), copies_wait_ns / 1e6);
+        copies_wait_ns = 0;
+    }
     frame_upload_ns.store(0, std::memory_order_relaxed);
     if (const int64_t d = st_deferred_frame.exchange(0, std::memory_order_relaxed)) {
         // (the views and descriptor sets resolved to the placeholder this frame go stale, as when textures go: the next frame

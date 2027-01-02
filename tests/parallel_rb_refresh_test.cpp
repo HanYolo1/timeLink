@@ -113,6 +113,7 @@ uint64_t rec_value = 0;
 thread_local bool up_used = false;
 thread_local uint64_t tl_seg = 0;
 uint32_t epoch = 0;
+void texture_copies_wait() {}   // (no copies on other threads here: upload_copies.h)
 #include "rb_texture.inc"
 
 /// A storage descriptor bound as vk_draw.cpp binds it (its actual code: the bare entries' guess, then the binding)

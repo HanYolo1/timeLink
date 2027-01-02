@@ -186,6 +186,7 @@ thread_local VkCommandBuffer last_pass_end_cmd = VK_NULL_HANDLE;
 bool is_bc(VkFormat) { return false; }
 bool is_astc(VkFormat) { return false; }
 #include "init_upload.inc"
+void texture_copies_wait() {}   // (no copies on other threads here: upload_copies.h)
 #include "init_hooks.inc"
 
 // ---- create()'s initialization of a new image ----
