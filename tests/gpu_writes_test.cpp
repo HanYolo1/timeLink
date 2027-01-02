@@ -37,3 +37,8 @@ TEST_CASE("two threads' writes are both kept, in memory first written by both") 
     a.join(), b.join();
     CHECK(w.newest(0x1'0000'0000, 64 * 0x1000) == 20005);
 }
+TEST_CASE("addresses past the tracked space or wrapping fail safe as written") {
+    CHECK(w.newest(1ull << 39, 0x1000) == mkwvk::GpuWrites::kNever);
+    CHECK(w.newest((1ull << 39) - 0x1000, 0x2000) == mkwvk::GpuWrites::kNever);
+    CHECK(w.newest(UINT64_MAX - 8, 32) == mkwvk::GpuWrites::kNever);
+}

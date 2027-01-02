@@ -106,3 +106,12 @@ TEST_CASE("memory the GPU reads in place, or under an update of the stream, has 
     update_pending = false;
     CHECK(model_bounds(s, d, 0));
 }
+TEST_CASE("an index whose stride product would wrap uint64_t gives no bounds") {
+    fresh();
+    const uint32_t big[3] = {0, 1, 0xffffffffu};
+    std::memcpy(memory.data() + kIndices, big, sizeof big);
+    d.itype = 2, d.base_vertex = 1;           // hi = 0x100000000ull
+    s.vstream[0].stride = 0x80000000u;        // hi * stride wraps to 0 in uint64_t if unchecked
+    s.vbuf[0].size = 48;
+    CHECK(!model_bounds(s, d, 0));
+}

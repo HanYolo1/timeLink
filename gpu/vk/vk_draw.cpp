@@ -5370,7 +5370,7 @@ const draw_box::Bounds* model_bounds(const NvnState& s, const DrawArgs& d, uint3
         if (k < 0) return nullptr;
         at.push_back((uint64_t)k), lo = std::min(lo, (uint64_t)k), hi = std::max(hi, (uint64_t)k);
     }
-    if (at.empty() || hi * stride + a.offset + size > vb.size) return nullptr;
+    if (at.empty() || vb.size < (uint64_t)a.offset + size || hi > (vb.size - a.offset - size) / stride) return nullptr;
     const uint64_t bytes = (hi - lo) * stride + size;
     if (bytes > (64u << 20)) return nullptr;
     vtx.resize(bytes);

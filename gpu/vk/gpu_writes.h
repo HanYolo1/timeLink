@@ -20,10 +20,11 @@ public:
             else raise(chunk(p / kChunk)[p % kChunk], value), p++;
         }
     }
-    /// The newest value noted on the range's pages, 0 with none
+    /// The newest value noted on the range's pages, 0 with none (kNever past the tracked space: errs to "written")
     uint64_t newest(uint64_t guest, uint64_t size) const {
         uint64_t v = 0;
         if (!size) return v;
+        if ((guest >> kShift) >= kPages || guest > UINT64_MAX - (size - 1) || ((guest + size - 1) >> kShift) >= kPages) return kNever;
         for (uint64_t p = guest >> kShift, last = last_page(guest, size); p <= last; p++) {
             if (const auto* const c = chunks[p / kChunk].load(std::memory_order_acquire)) v = std::max(v, c[p % kChunk].load(std::memory_order_acquire));
             v = std::max(v, region[p / kRegion].load(std::memory_order_acquire));
@@ -37,7 +38,9 @@ private:
     std::atomic<Value*> chunks[kPages / kChunk]{};   // (256 MB of guest memory each, made at its first write and kept)
     Value region[kPages / kRegion]{};
 
-    static uint64_t last_page(uint64_t guest, uint64_t size) { return std::min((guest + size - 1) >> kShift, kPages - 1); }
+    static uint64_t last_page(uint64_t guest, uint64_t size) {
+        return guest > UINT64_MAX - (size - 1) ? kPages - 1 : std::min((guest + size - 1) >> kShift, kPages - 1);
+    }
     static void raise(Value& v, uint64_t to) {
         for (uint64_t was = v.load(std::memory_order_relaxed); was < to && !v.compare_exchange_weak(was, to, std::memory_order_release, std::memory_order_relaxed);) {}
     }
