@@ -19,6 +19,8 @@
 #include <utility>
 #include <vector>
 #include "../gpu/vk/compat/timeLink_env.h"
+#include "../gpu/vk/draw_shape.h"   // (each stage's shape: note_shape)
+namespace draw_shape = mkwvk::draw_shape;
 
 #define CHECK(c) do { if (!(c)) { std::fprintf(stderr, "FAIL line %d: %s\n", __LINE__, #c); std::exit(1); } } while (0)
 

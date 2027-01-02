@@ -305,6 +305,13 @@ void memory_stamp_gpu(uint64_t guest, uint64_t size);   // (a GPU write: memory_
 void memory_protect_gpu(uint64_t guest, uint64_t size);  // (RX_VK_PROTECT_BARE=1: pages a shader writes through a table pointer)
 /// (vk_replay.cpp) guest memory as the stream's place sees it: as submitted, the stream's uniform updates before it over it
 bool ub_read(uint64_t addr, void* dst, uint64_t n);
+/// (timelink, vk_replay.cpp) whether an update the stream made before this place reaches [addr, addr + n)
+bool ub_updated(uint64_t addr, uint64_t n);
+/// (timelink, vk_draw.cpp's boxes, vk_memory.cpp) guest memory the GPU writes after `value` on the recordings' timeline or never gives
+/// back; the GPU's progress on it; whether the GPU reads the range from a mirror
+bool memory_gpu_wrote_after(uint64_t guest, uint64_t size, uint64_t value);
+uint64_t memory_gpu_done();
+bool memory_mirrored(uint64_t guest, uint64_t size);
 /// [guest, guest + n) as of the submit being replayed: live itself, or scratch holding it with the kept pages over it
 const uint8_t* memory_as_submitted(uint64_t guest, const uint8_t* live, uint64_t n, std::vector<uint8_t>& scratch);
 void memory_drop_shadow(uint64_t guest, uint64_t size);   // (a write the capture did not take: the copies go)

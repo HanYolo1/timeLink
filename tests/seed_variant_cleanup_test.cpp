@@ -14,6 +14,8 @@
 #include <vector>
 
 #define CHECK(x) do { if (!(x)) { std::fprintf(stderr, "FAIL:%d %s\n", __LINE__, #x); std::exit(1); } } while (0)
+#include "../gpu/vk/draw_shape.h"   // (each stage's shape: note_shape)
+namespace draw_shape = mkwvk::draw_shape;
 using VkShaderModule = uintptr_t;
 using VkDescriptorSetLayout = uintptr_t;
 using VkPipelineLayout = uintptr_t;

@@ -71,6 +71,9 @@ void memory_rb_segments_begin(uint64_t base, uint64_t n);
 void memory_note_gpu_write(uint64_t gpu, uint64_t size);
 bool memory_rb_refresh(VkCommandBuffer up);
 #include "rb_bufferref.inc"
+#include "../gpu/vk/gpu_writes.h"   // (memory_note_gpu_write notes the range there)
+using mkwvk::GpuWrites;
+GpuWrites gpu_written_pages;
 std::mutex pools_mu;
 #include "rb_pool.inc"
 std::map<uint64_t, Pool> imported;
