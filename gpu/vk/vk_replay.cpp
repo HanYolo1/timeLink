@@ -1119,6 +1119,10 @@ uint64_t ub_overlay(uint64_t addr, uint64_t n, uint8_t* base, const std::functio
     return at;
 }
 
+bool ub_updated(uint64_t addr, uint64_t n) {
+    const size_t lim = ub_limit ? std::min(ub_limit, ub_updates.size()) : 0;
+    return lim && !ub_gap_holds(addr, n, 0, lim) && !ub_try_gap(0, lim, addr, n);
+}
 /// Guest memory as the stream's place sees it: as it was at the submission (the capture), with the uniform updates
 /// the stream made before this place (a worker: before its segment) over it. For what the replay reads on the CPU for
 /// the GPU's sake (handles in uniform and storage buffers): the game's memory now may be its next frames'.

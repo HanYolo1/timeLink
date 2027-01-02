@@ -16,6 +16,8 @@
 #include <unordered_map>
 #include <vector>
 
+#include "../gpu/vk/draw_shape.h"   // (each stage's shape: note_shape)
+namespace draw_shape = mkwvk::draw_shape;
 #include "../gpu/vk/fallback_size_policy.h"
 #ifdef _WIN32
 #include <io.h>

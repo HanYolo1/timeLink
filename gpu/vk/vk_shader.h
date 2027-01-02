@@ -12,6 +12,7 @@
 #include "shader_recompiler/runtime_info.h"
 #include "shader_recompiler/shader_info.h"
 
+#include "draw_shape.h"
 #include "vk_internal.h"
 #include "vk_state.h"
 
@@ -27,6 +28,9 @@ struct Stage {
     // program cache (vk_progcache.cpp), which every translated program passes. Not in vk_shader.cpp, whose bytes are part of
     // the translator's stamp: a change there translates every player's programs again
     mutable uint32_t phis = 0;
+    // (timelink) on the fragment stage of a program of two stages, where its draws land and what they read at their own pixels
+    // (draw_shape.h), noted with phis above; none: not a form it knows
+    mutable std::shared_ptr<const draw_shape::Shape> shape;
 };
 
 /// A texture handle the stage reads from a storage buffer: its handle program (Shader::Info::handle_programs, Eden's

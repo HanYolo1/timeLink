@@ -28,6 +28,7 @@
 #include <windows.h>
 
 #include "vk_internal.h"
+#include "gpu_writes.h"
 #include "vk_texture.h"   // (upload_command_buffer)
 #include "vk_gprof.h"      // (RX_VK_PASS_TIMING)
 #include "import_hold.h"
@@ -779,8 +780,22 @@ bool gpu_pages_on() {
     static const bool v = env_on("RX_VK_GPU_PAGES");
     return v;
 }
+/// (timelink, RX_VK_DRAW_BOXES) What the CPU reads of guest memory to know where a draw lands: whether the GPU has writes of it newer
+/// than `value` on the recordings' timeline, and whether the GPU reads it from a mirror, a copy of the submission's bytes, not in
+/// place, where the game may have written the next frame's by then
+static GpuWrites gpu_written_pages;
+bool memory_gpu_wrote_after(uint64_t guest, uint64_t size, uint64_t value) { return gpu_written_pages.newest(guest, size) > value; }
+uint64_t memory_gpu_done() { return mem_completed; }
+bool memory_mirrored(uint64_t guest, uint64_t size) {
+    std::lock_guard lk(pools_mu);
+    const auto it = imported.upper_bound(guest);
+    if (it == imported.begin()) return false;
+    const Pool& p = std::prev(it)->second;
+    return guest + size <= p.hi && p.mstate == Pool::MIRROR_ON && p.mirror;
+}
 void memory_stamp_gpu(uint64_t guest, uint64_t size) {
     if (!size) return;
+    gpu_written_pages.note(guest, size, mem_rec_value);
     memory_stamp(guest, size);
     if (!gpu_pages_on()) return;
     std::lock_guard lk(gpu_pages_mu);
@@ -3747,6 +3762,7 @@ void memory_note_gpu_write(uint64_t gpu, uint64_t size) {
         if (!host->gpu_ptr(gpu, &avail) || avail < size) return;
         guest = host->gpu_guest(gpu);
     }
+    gpu_written_pages.note(guest, size, GpuWrites::kNever);
     std::lock_guard lk(pools_mu);
     rb_hazard_locked(guest, guest + size);
     // (and the pools it reaches keep their mirrors: imports are at most 1 GB, so none further down reaches guest)
