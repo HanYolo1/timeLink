@@ -11,6 +11,7 @@ Both are silent: no error, no warning, just a wrong number and a duplicate relea
   python -I -B tests/test_release_anchor.py
 """
 import importlib.util
+import os
 import subprocess
 import unittest
 from pathlib import Path
@@ -33,12 +34,22 @@ def is_ancestor(commit, of="HEAD"):
         subprocess.run(["git", "merge-base", "--is-ancestor", commit, of], cwd=ROOT).returncode == 0
 
 
+def needs_history(test):
+    """Skip on a contributor's `git clone --depth 1` (CONTRIBUTING.md), which cannot hold the anchor. Never in CI, which
+    checks out the whole history: a shallow checkout there is a mistake, and fails"""
+    shallow = git("rev-parse", "--is-shallow-repository") == "true"
+    return unittest.skipIf(shallow and not os.environ.get("CI"),
+                           "a shallow clone: git fetch --unshallow --tags to check the anchor")(test)
+
+
 class Anchor(unittest.TestCase):
+    @needs_history
     def test_the_anchor_is_a_commit_that_exists(self):
         since = release.PRODUCTS["timeLink"]["since"]
         self.assertRegex(since, r"^[0-9a-f]{40}$", "the anchor is a full commit SHA")
         self.assertTrue(git("cat-file", "-t", since) == "commit", "the anchor names a commit that is here")
 
+    @needs_history
     def test_the_anchor_is_an_ancestor_of_main(self):
         """A rewrite moves it. A stale anchor does not fail loudly: it counts all of upstream and hides every release."""
         since = release.PRODUCTS["timeLink"]["since"]
@@ -47,6 +58,7 @@ class Anchor(unittest.TestCase):
                         "number counts upstream history and after_fork() rejects every real release. Find the rewritten "
                         "commit with the same tree and subject and update PRODUCTS['timeLink']['since']." % since[:8])
 
+    @needs_history
     def test_the_nightly_number_matches_the_last_published_tag(self):
         """The number is commits since the anchor, so it only makes sense while the anchor is right."""
         since = release.PRODUCTS["timeLink"]["since"]
