@@ -131,7 +131,7 @@ struct DescWriter { std::vector<VkWriteDescriptorSet> writes; } descriptor_write
 DescWriter& dw() { return descriptor_writes; }
 struct Pushed;
 std::array<Pushed, 2>& pushed();
-struct Recording { VkDescriptorPool pool{}; std::vector<VkDescriptorPool> extra; } recording;
+struct Recording { VkDescriptorPool pool{}; std::vector<VkDescriptorPool> extra; uint32_t pool_sets = 0, pool_descs[6] = {}; } recording;
 Recording* cur = &recording;
 bool g_fine = false;
 enum { FC_PUSH_FULL, FC_PUSH_WRITES, FC_PUSH_DESCS, FC_PUSH_DELTA, FC_POOL_SETS, FC_POOL_DESCS };
@@ -148,6 +148,7 @@ void check_writes(uint32_t n, const VkWriteDescriptorSet* writes) {
 void vkCmdPushDescriptorSetKHR(VkCommandBuffer, VkPipelineBindPoint, VkPipelineLayout, uint32_t, uint32_t n, const VkWriteDescriptorSet* writes) {
     check_writes(n, writes); descriptor_pushes++;
 }
+std::atomic<uint64_t> pools_extra{0};
 VkDescriptorPool make_pool() { return reinterpret_cast<VkDescriptorPool>(uintptr_t(11)); }
 void vkDestroyDescriptorPool(VkDevice, VkDescriptorPool pool, const VkAllocationCallbacks*) { assert(pool); }
 VkResult vkAllocateDescriptorSets(VkDevice, const VkDescriptorSetAllocateInfo*, VkDescriptorSet* out) {
