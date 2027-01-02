@@ -27,6 +27,15 @@ struct Stage {
     // program cache (vk_progcache.cpp), which every translated program passes. Not in vk_shader.cpp, whose bytes are part of
     // the translator's stamp: a change there translates every player's programs again
     mutable uint32_t phis = 0;
+    // (timelink) where its SPIR-V is in timeLink_programs.bin, and how many words (0: compressed or translated in this run, so
+    // its module stays): once its program's noted pipelines are built its module can be let go, and made again from the file if
+    // play ever builds a new pipeline state for the program (program_cache_drop_loaded)
+    int64_t code_at = 0;
+    uint64_t code_words = 0;
+    // (timelink) the record it was read from (its payload's position and stored size): its head is checked before code_at is read
+    // again. Here and not in Program, whose size is part of the translator's stamp
+    int64_t record_at = 0;
+    uint64_t record_size = 0;
 };
 
 /// A texture handle the stage reads from a storage buffer: its handle program (Shader::Info::handle_programs, Eden's
@@ -157,6 +166,21 @@ bool program_cache_complete(Program& p);
 /// (timelink) The same without waiting for Intel's compiler gate on Windows (IntelDriverGate): while another thread holds it,
 /// *busy is set, false comes back and the program is left as it was, its code still to read (a worker completes it)
 bool program_cache_complete_ask(Program& p, bool* busy);
+/// (timelink) A graphics program the load at create just read (vk_programs.cpp load_work), every noted pipeline of its variant
+/// built from the caches: its vertex and fragment modules let go now, where every stage can be remade from
+/// timeLink_programs.bin (NVIDIA's Windows driver keeps each module's SPIR-V in the game's memory while it lives). Not a
+/// fallback program's, not one already let go under another program. Returns the modules destroyed
+size_t program_cache_drop_loaded(Program& p);
+/// (timelink) Whether the load at create lets its programs' modules go (RX_VK_DROP_LOADED_MODULES: 1 on, 0 off; on by default)
+bool drop_loaded_modules_on();
+/// (timelink) Programs whose modules were made again (program_cache_complete_graphics), for the log
+int64_t program_cache_remade();
+/// (timelink) The modules of a graphics program that were let go, remade from timeLink_programs.bin before play builds a new
+/// pipeline state for it (true: it has its modules)
+bool program_cache_complete_graphics(const Program& p);
+/// (timelink) p's graphics modules were let go and not made again yet: no pipeline is built from it until
+/// program_cache_complete_graphics has made them
+bool program_modules_dropped(const Program& p);
 /// (timelink) Every kept graphics and mesh program's key, in the file's order, no record read; *loaded: the variants in memory already
 std::vector<uint64_t> program_cache_keys(std::vector<Program*>* loaded);
 const Program* program_find(uint64_t key, uint64_t variant);

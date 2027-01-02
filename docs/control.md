@@ -386,14 +386,16 @@ With `"wait": false` the reply is at once, with `"sent": null`. The game logs it
 < {"id":14,"ok":true,"frame":7310,"age":"adult","sent":true,"map":"KokiriForest_Adult","accepted":true}
 ```
 
-**quit**: the reply, then the game exits as when its window is closed (the log flushed, exit code 0). The socket is
+**quit**: the reply, then the game exits as when its window is closed (a file being written and a save being
+committed are waited for, up to 3 s each; the log flushed; exit code 0). The socket is
 removed.
 
 ## Saves
 
 **saves** (no opt-in needed: it lists files, reads no game memory): the folder the game's saves are mounted from
-(`<data>/timeLink/save/<user id>` on Linux), read on the bridge's thread. A slot the game is writing at that moment may
-show a size or time between two writes. `unavailable` until the game has opened its saves.
+(`<data>/timeLink/save/<user id>` on Linux), read on the bridge's thread. The listing waits for a
+save that is being put in place, so it shows whole saves. `unavailable` until the game has opened its saves, and while a
+save cut short still has to be finished or the save is mounted in place (docs/saves-script.md, "The working copy").
 
 ```
 > {"id":50,"cmd":"saves"}
@@ -577,7 +579,8 @@ and actual exit code. An attaching client never sends an OS signal to a pid from
 forced stopping. There is no command to adopt an arbitrary `--sock` game as an owned process.
 Stop also rechecks the child at a wait deadline before reporting a timeout or escalating. A child found already exited
 is not reported as forcibly terminated.
-The bridge's `game_quit` flushes the log and exits, **but has no save-in-progress barrier**. `save_drain` is
+The bridge's `game_quit` flushes the log and exits, and waits only for a file being written and a commit already
+running: **a save the game has yet to start is lost**. `save_drain` is
 `unsupported`, or `unknown` for an observed orphan exit, never `clean`. A copied save is not a validated checkpoint.
 
 For a development build, `--cwd DIR --image FILE --romfs DIR --user DIR` separates working/cache files from the image
