@@ -154,6 +154,7 @@ thread_local uint64_t reflex_present_frame = ~0ull;   // (vk_reflex.cpp: the fra
 thread_local uint64_t antilag_present_frame = ~0ull;  // (vk_antilag.cpp: the same for AMD Anti-Lag 2)
 PendingPresent* present_defer_into=nullptr;
 unsigned committed=0, after_acquire=0;
+void screenshot_collect(uint64_t) {}
 bool present_out(uint32_t, std::unique_lock<std::mutex>&) {++committed; return true;}
 ''' + commit + r'''
 void acquire_with_result(VkResult res) {
