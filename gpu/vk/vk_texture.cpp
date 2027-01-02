@@ -4417,7 +4417,10 @@ void texture_frame(uint64_t completed) {
     }
     const uint64_t pressure = by_blocks ? used : used - std::min(used, reclaim);
     pool_pressed = known && pressure > allowed / 10 * 9;   // (the target pool given back meanwhile)
-    compact.pressed = known && vram_compact::pressed(used, allowed);   // (timeLink, RX_VK_COMPACT: by the driver's own count)
+    uint64_t commit_free = 0;   // (Windows' commit limit: the rule below)
+    const uint64_t reserve_commit = commit_reserve();
+    const bool commit_near = reserve_commit && commit_headroom(&commit_free) && commit_free < reserve_commit;
+    compact.pressed = (known && vram_compact::pressed(used, allowed)) || commit_near;   // (timeLink, RX_VK_COMPACT: by the driver's own count)
     const uint64_t size_budget = budget;   // (the budget as a size, before the rules that take an excess off it: rule_target)
     if (known && pressure > allowed / 10 * 9) {
         const uint64_t over = pressure - allowed / 10 * 9;
@@ -4489,21 +4492,28 @@ void texture_frame(uint64_t completed) {
     // 33.9 GB of its own, a guest commit failed while an area loaded, and the game's next write there crashed it. Below the reserve
     // the shortfall comes off the textures' budget, as the driver's limit's excess does above; the eviction and the compaction
     // then give blocks back. RX_VK_COMMIT_RESERVE_MB=<MB> (default 2560; 0: off)
-    {
-        uint64_t commit_free = 0;
-        const uint64_t reserve = commit_reserve();
-        if (reserve && commit_headroom(&commit_free) && commit_free < reserve) {
-            const uint64_t over = reserve - commit_free;
-            budget = std::min(budget, total_bytes > over ? total_bytes - over : 0);
-            rule_budget = std::min(rule_budget, total_bytes > over ? total_bytes - over : 0);
-            static uint64_t said_at;
-            if (!said_at || frame_no - said_at >= 600) {
-                said_at = frame_no;
-                logf("vk: commit limit near: %llu MB of commit left (reserve %llu MB); the textures' budget down to %llu MB of "
-                     "their %llu MB (RX_VK_COMMIT_RESERVE_MB)", (unsigned long long)(commit_free >> 20),
-                     (unsigned long long)(reserve >> 20), (unsigned long long)(budget >> 20),
-                     (unsigned long long)(total_bytes >> 20));
-            }
+    // (timelink) and only what gives commit back, from the textures long unused first: vram_compact::commit_excess. With the
+    // compaction off, or RX_VK_COMMIT_WHOLE=1: the whole shortfall, whatever it gives back, as before
+    if (commit_near) {
+        const uint64_t over = reserve_commit - commit_free;
+        uint64_t pool_blocks = 0, pool_free = 0, pool_kept = 0;
+        static const bool whole = env_on("RX_VK_COMMIT_WHOLE");
+        const bool pooled = !whole && compact_on() && textures_pool_usage(&pool_blocks, &pool_free, &pool_kept);
+        const uint64_t excess = pooled ? vram_compact::commit_excess(over, pool_blocks, pool_free, pool_kept) : over;
+        if (excess) {
+            const uint64_t to = total_bytes > excess ? total_bytes - excess : 0;
+            if (pooled && to < budget) evict_to = to;   // (the excess alone, not an eighth of the cache more: a hold's pass)
+            budget = std::min(budget, to);
+            if (!pooled || vram_compact::commit_short(commit_free, reserve_commit)) rule_budget = std::min(rule_budget, to);
+        }
+        static uint64_t said_at;
+        if (!said_at || frame_no - said_at >= 600) {
+            said_at = frame_no;
+            logf("vk: commit limit near: %llu MB of commit left (reserve %llu MB); the textures give up %llu MB of their %llu MB "
+                 "(their pool: %llu MB of blocks, %llu MB free in them, %llu MB kept; RX_VK_COMMIT_RESERVE_MB)",
+                 (unsigned long long)(commit_free >> 20), (unsigned long long)(reserve_commit >> 20),
+                 (unsigned long long)(excess >> 20), (unsigned long long)(total_bytes >> 20), (unsigned long long)(pool_blocks >> 20),
+                 (unsigned long long)(pool_free >> 20), (unsigned long long)(pool_kept >> 20));
         }
     }
     // (timelink) the 90% rule and the driver's limit let go of their excess, not of an eighth of the cache: vram_compact.h.

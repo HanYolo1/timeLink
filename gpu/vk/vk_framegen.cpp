@@ -255,6 +255,31 @@ int auto_rate_mhz(int told, int taken) {
     return taken > 0 ? std::min(mhz, taken) : mhz;
 }
 
+/// (timelink) A fixed multiplier whose frames come as fast as the display takes them, whatever refresh Windows gives: once the
+/// swapchain's queue is full it stays full, and every frame waits in it. DLSS Frame Gen 2x at 60 game frames a second on a 120 Hz
+/// stream, from a virtual display that says 1000 Hz: each present call took ~7.8 ms and the game's frame was presented 54 ms after
+/// its hand-over, against 26 with the queue empty (RTX 5070 Ti). fifo_catch_up cannot see it (at 1000 Hz there is room for all), and
+/// 2x has no made frame it may leave out. Each present's call (held) is noted; true once kFullPresents of them took over half of the
+/// time they span: the next set leaves one made frame out, and the queue is a frame shorter from then on
+constexpr int kFullPresents = 24;
+struct FullQueue {
+    int64_t since = 0, held = 0;
+    int presents = 0;
+};
+bool full_queue_note(FullQueue& q, int64_t now, int64_t held) {
+    if (!q.since || now - q.since > 1000000000) {   // (the first, or a gap: a load, frame generation off meanwhile)
+        q = FullQueue{};
+        q.since = now;
+        return false;
+    }
+    q.held += held;
+    if (++q.presents < kFullPresents) return false;
+    const bool full = q.held * 2 > now - q.since;
+    q = FullQueue{};
+    q.since = now;
+    return full;
+}
+
 /// (timelink) A fixed multiplier's set on the game's own timeline: of its made + 1 frames, frame k is shown at its place
 /// between the game's frame before (last) and this one (now), (k + 1) / (made + 1) of the way, delay later (pace_lead and
 /// pace_delay's). Shown evenly apart, the smoothed frame time over made + 1, the motion sped up and slowed down by as much
@@ -838,6 +863,10 @@ void display_main() {
     int64_t copies_ns = 0;   // (this set's copies' calls, noted with its first present)
     Taken taken[2];   // (the set being shown, and the next one, taken early: take_early)
     int held = 0;
+    // (a fixed multiplier's queue seen full, and the next set to leave a made frame out: full_queue_note)
+    FullQueue full_queue;
+    bool drain = false;
+    static const bool drain_off = getenv("RX_VK_FG_DRAIN") && !atoi(getenv("RX_VK_FG_DRAIN"));
     // A fixed multiplier's set at its times on the game's timeline (by_time): fixed_on_timeline. Its game[] marks its
     // game frame, as Auto's
     const auto on_line = [&](const OutSet* set) { return set->shown < 0 && fixed_on_timeline(set->by_time, timeline_off); };
@@ -922,6 +951,9 @@ void display_main() {
             present_ahead_wanted(true, j.set->made + 1, dev.swap_spare.load(std::memory_order_relaxed)) &&
             (s.first = fifo_catch_up(j.set->made, j.set->due, slot, left, fifo_refresh, now_ns(), j.set->hand_due_ns)))
             s.shown -= s.first, stat.caught += s.first;
+        // (timelink) and a queue seen full by the presents' own calls: one made frame of this set left out (full_queue_note)
+        if (drain && !s.auto_timed && !s.first && j.set->made > 0) s.first = 1, s.shown--, stat.caught++;
+        drain = false;
         s.step = interval / std::max(s.shown, 1);
         if (s.auto_timed) menu_note_frame(true, 0);   // (the overlay's game rate: Auto counts each game frame, given a refresh or not)
         // (timelink) Present ahead. Each frame's copy into the window was submitted at its
@@ -1057,7 +1089,12 @@ void display_main() {
             const int64_t t = now_ns();
             // (Auto: how long the present's calls take, once it returned, shown or not: whether the display takes the frames)
             const auto note_taken = [&](bool shown) {
-                if (!s.auto_timed || taken_off) return;
+                if (!s.auto_timed) {   // (a fixed multiplier: whether its frames queue)
+                    const int64_t end = now_ns();
+                    if (full_queue_note(full_queue, end, end - t) && !drain_off) drain = true;
+                    return;
+                }
+                if (taken_off) return;
                 const int told = display_refresh_mhz();
                 if (told != rate_told || dev.swapchain_generation != rate_chain) {   // (another display, mode or V-Sync: learned again)
                     rate_told = told, rate_chain = dev.swapchain_generation, rate = TakenRate{};
