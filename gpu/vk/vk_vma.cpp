@@ -8,9 +8,14 @@
 #include <vk_mem_alloc.h>
 #include <algorithm>
 #include <atomic>
+#include <chrono>
+#include <condition_variable>
+#include <cstdio>
+#include <cstdlib>
+#include <deque>
 #include <mutex>
 #include <string>
-#include <cstdlib>
+#include <thread>
 #include <vector>
 
 #ifndef TIMELINK_ENV_H   // (env_on: the switches' one rule)
@@ -212,6 +217,14 @@ namespace {
 VmaDefragmentationContext compact_ctx = VK_NULL_HANDLE;
 VmaDefragmentationPassMoveInfo compact_pass{};
 bool compact_in_pass = false;
+// (the reaper's, destroy_image_later: its frees and a pass take turns; a pass waits for the frees in flight)
+// Never destroyed: the reaper is detached and may still wait on them as the process exits, and glibc's destructor of a condition
+// variable waits for its waiters, so an exit would hang on Linux
+std::mutex& reap_mu = *new std::mutex;
+std::condition_variable& reap_cv = *new std::condition_variable;        // (the reaper's: something handed over, or a pass ended)
+std::condition_variable& reap_done_cv = *new std::condition_variable;   // (a pass's: the frees in flight are done)
+int reaping = 0;                        // (under reap_mu: frees in flight, outside the lock: the reaper's, a cap's, reap_now's)
+bool pass_waiting = false;              // (under reap_mu: a pass waits for them: the reaper takes no more until it has begun)
 bool compact_over(uint64_t* freed_bytes, uint32_t* freed_blocks) {
     VmaDefragmentationStats st{};
     vmaEndDefragmentation(vma, compact_ctx, &st);
@@ -233,8 +246,17 @@ bool image_compact_active() { return compact_ctx != VK_NULL_HANDLE; }
 bool image_compact_pass(std::vector<ImageMove>& moves, uint64_t* freed_bytes, uint32_t* freed_blocks) {
     moves.clear();
     if (!compact_ctx || compact_in_pass) return false;
+    std::unique_lock rk(reap_mu);   // (nothing freed by the reaper from here until the pass ends: image_compact_pass_end)
+    pass_waiting = true;   // (or a reaper with a queue begins its next free before this wakes, and the pass starves)
+    reap_done_cv.wait(rk, [] { return !reaping; });   // (the frees in flight, done first)
+    pass_waiting = false;
     const VkResult r = vmaBeginDefragmentationPass(vma, compact_ctx, &compact_pass);
-    if (r != VK_INCOMPLETE) return compact_over(freed_bytes, freed_blocks);   // (VK_SUCCESS: nothing left to move; or an error)
+    if (r != VK_INCOMPLETE) {   // (VK_SUCCESS: nothing left to move; or an error. The reaper, held for it, goes on)
+        compact_over(freed_bytes, freed_blocks);
+        rk.unlock();
+        reap_cv.notify_one();
+        return false;
+    }
     compact_in_pass = true;
     for (uint32_t i = 0; i < compact_pass.moveCount; i++) moves.push_back({compact_pass.pMoves[i].srcAllocation});
     return true;
@@ -249,9 +271,14 @@ void image_compact_ignore(size_t i) {
 }
 bool image_compact_pass_end(uint64_t* freed_bytes, uint32_t* freed_blocks) {
     if (!compact_ctx || !compact_in_pass) return false;
-    compact_in_pass = false;
-    if (vmaEndDefragmentationPass(vma, compact_ctx, &compact_pass) == VK_INCOMPLETE) return true;
-    return compact_over(freed_bytes, freed_blocks);
+    bool more;
+    {
+        std::lock_guard rk(reap_mu);   // (the pass ended before the reaper frees again)
+        compact_in_pass = false;
+        more = vmaEndDefragmentationPass(vma, compact_ctx, &compact_pass) == VK_INCOMPLETE;
+    }
+    reap_cv.notify_one();
+    return more || compact_over(freed_bytes, freed_blocks);
 }
 
 bool create_image(const VkImageCreateInfo& ci, VkImage& image, VmaAllocation& allocation, bool dedicated, bool target, bool textures) {
@@ -307,10 +334,204 @@ bool create_image(const VkImageCreateInfo& ci, VkImage& image, VmaAllocation& al
 void destroy_image(VkImage image, VmaAllocation allocation) {
     vmaDestroyImage(vma, image, allocation);
 }
+
+// ---- (timelink) Images destroyed on a thread of their own (destroy_image_later): on NVIDIA's Windows driver a vmaDestroyImage
+// is a kernel call of a millisecond and more, and texture_frame made them on the render thread, many in one present when the
+// camera turned (Project ReLink measured 2.4 ms of each frame over 25 ms there, against 0.1 ms of the others: 31689010,
+// 5224e821). The views, the buffer and the memory objects that go with an image go with it. VMA is thread-safe here (no
+// externally synchronized flag, vma_init); an image here is one nothing can use again (texture_frame: its last recorded
+// use has finished). The pool's compaction frees nothing while a pass is open (image_compact_pass): the reaper waits for
+// it, and a pass waits for the frees in flight. RX_VK_REAPER=0: destroyed where they were, as before.
+// What the queue holds is bounded: past reap_cap() (an 8th of the driver's VRAM allowance, 128 MB to 1 GB: a safety net above an
+// arrival's burst, 444 images and 255 MB and more on a 10 GB card) an image handed over is destroyed where it was, as before;
+// near the allowance texture_frame has the queue freed at once on its own thread (reap_now), so its budget never counts images on
+// their way out. A pass open holds the queue as the dead list held its images before. A line every 10 s
+// says what went and the queue's most (tests/test_image_reaper.py runs this against stubs) ----
+namespace {
+struct Reaped {
+    VkImage image;
+    VmaAllocation allocation;
+    std::vector<VkImageView> views;
+    VkBuffer buffer;
+    VmaAllocation buffer_alloc;
+    std::vector<VkDeviceMemory> memory;
+    uint64_t image_bytes = 0, buffer_bytes = 0;   // (allocation_size, at the hand-over)
+    int ledger = 0, buffer_ledger = 0;            // (0: VRAM, 1: system memory)
+    // (by ledger, what its free gives back to the driver: its dedicated allocations' bytes. A share of a block leaves the block
+    // with VMA, and the sparse chunks' sizes are not known here: 0, so it does not count as given back)
+    uint64_t returns[2]{};
+    /// Something of it in that ledger: its image, its buffer, or (VRAM) a sparse texture's chunks
+    bool in(int l) const { return (image_bytes && ledger == l) || (buffer_bytes && buffer_ledger == l) || (l == 0 && !memory.empty()); }
+};
+std::deque<Reaped>& reap_queue = *new std::deque<Reaped>;   // (under reap_mu; never destroyed, as above)
+// (under reap_mu: what the queue and the frees in flight hold, by ledger; the queue's most since the last line; what went)
+uint64_t reap_image_bytes[2]{}, reap_buffer_bytes[2]{};
+uint64_t reap_peak_bytes = 0, reap_peak_count = 0, reaped_n = 0, reaped_bytes = 0, reaped_in_place = 0;
+uint64_t reap_held() { return reap_image_bytes[0] + reap_image_bytes[1] + reap_buffer_bytes[0] + reap_buffer_bytes[1]; }
+void reap(Reaped& r) {
+    for (VkImageView v : r.views) vkDestroyImageView(dev.device, v, nullptr);
+    if (r.image) destroy_image(r.image, r.allocation);
+    if (r.buffer) destroy_buffer(r.buffer, r.buffer_alloc);
+    for (VkDeviceMemory m : r.memory) vkFreeMemory(dev.device, m, nullptr);
+}
+void reaped_one(const Reaped& r, bool in_place, bool queued = true) {   // (under reap_mu, once its free is done)
+    if (queued) reap_image_bytes[r.ledger] -= r.image_bytes, reap_buffer_bytes[r.buffer_ledger] -= r.buffer_bytes;
+    reaped_n++, reaped_bytes += r.image_bytes + r.buffer_bytes, reaped_in_place += in_place;
+}
+/// (under reap_mu) the reaper's line, at most every 10 s and only when something went
+void reap_tell(std::chrono::steady_clock::time_point now) {
+    static std::chrono::steady_clock::time_point told_at = now;
+    if (now - told_at < std::chrono::seconds(10) || !reaped_n) return;
+    told_at = now;
+    logf("vk: reaper: %llu images (%llu MB) destroyed in 10 s, %llu of them where they were handed over (its cap or VRAM "
+         "pressure); the queue at most %llu (%llu MB)", (unsigned long long)reaped_n, (unsigned long long)(reaped_bytes >> 20),
+         (unsigned long long)reaped_in_place, (unsigned long long)reap_peak_count, (unsigned long long)(reap_peak_bytes >> 20));
+    reaped_n = reaped_bytes = reaped_in_place = 0;
+    reap_peak_count = reap_queue.size(), reap_peak_bytes = reap_held();
+}
+void reaper() {
+    SetThreadDescription(GetCurrentThread(), L"mkw_vk reaper");
+    std::unique_lock lk(reap_mu);
+    for (;;) {
+        reap_cv.wait(lk, [] { return !reap_queue.empty() && !compact_in_pass && !pass_waiting; });
+        Reaped r = std::move(reap_queue.front());
+        reap_queue.pop_front();
+        // (freed outside the lock, so that the render thread hands more over meanwhile: under it, the lock was held through
+        // the whole queue, and destroy_image_later waited for every free before its own, as on the render thread before. A
+        // pass that begins waits for this one: reaping, image_compact_pass)
+        reaping++;
+        lk.unlock();
+        reap(r);
+        lk.lock();
+        reaped_one(r, false);
+        reap_tell(std::chrono::steady_clock::now());
+        if (!--reaping) reap_done_cv.notify_all();
+    }
+}
+bool reaper_on() {
+    static const bool on = [] {
+        const char* e = getenv("RX_VK_REAPER");
+        const bool v = !(e && *e && env_value_off(e));   // (timeLink_env.h: unset is on)
+        if (!v) logf("vk: images destroyed on the render thread, as before (RX_VK_REAPER=0)");
+        return v;
+    }();
+    return on;
+}
+/// The most the queue holds: an 8th of the driver's VRAM allowance, 128 MB to 1 GB (256 MB when the allowance is unknown)
+uint64_t reap_cap() {
+    static const uint64_t cap = []() -> uint64_t {
+        uint64_t used = 0, allowed = 0;
+        if (!vram_usage(&used, &allowed) || !allowed) return 256ull << 20;
+        return std::clamp<uint64_t>(allowed / 8, 128ull << 20, 1024ull << 20);
+    }();
+    return cap;
+}
+bool reaper_started = false;   // (under reap_mu; false again when no thread could be made)
+}  // namespace
+void destroy_image_later(VkImage image, VmaAllocation allocation, std::vector<VkImageView> views, VkBuffer buffer,
+                         VmaAllocation buffer_alloc, std::vector<VkDeviceMemory> memory) {
+    Reaped r{image, allocation, std::move(views), buffer, buffer_alloc, std::move(memory)};
+    if (!reaper_on()) {
+        reap(r);
+        return;
+    }
+    r.image_bytes = allocation_size(allocation), r.ledger = allocation_in_vram(allocation) ? 0 : 1;
+    r.buffer_bytes = buffer_alloc ? allocation_size(buffer_alloc) : 0, r.buffer_ledger = allocation_in_vram(buffer_alloc) ? 0 : 1;
+    if (allocation_dedicated(allocation)) r.returns[r.ledger] += r.image_bytes;
+    if (allocation_dedicated(buffer_alloc)) r.returns[r.buffer_ledger] += r.buffer_bytes;
+    const uint64_t cap = reap_cap();   // (before the lock: the first one asks the driver)
+    {
+        std::unique_lock lk(reap_mu);
+        if (!reaper_started) {
+            try {
+                std::thread(reaper).detach();   // (the device lives as long as the process: nothing to join)
+            } catch (...) {   // (no thread: destroyed here, as before; the next one tries again)
+                lk.unlock();
+                reap(r);
+                return;
+            }
+            reaper_started = true;
+            logf("vk: images are destroyed on a thread of their own (RX_VK_REAPER=0: on the render thread)");
+        }
+        // (past the cap: destroyed here, as before, unless a pass is open, when nothing of the pools may be freed: then it waits
+        // for the pass's end, as it waited in texture_frame's dead list)
+        if (!reap_queue.empty() && reap_held() + r.image_bytes + r.buffer_bytes > cap && !compact_in_pass) {
+            reaping++;
+            lk.unlock();
+            reap(r);
+            lk.lock();
+            reaped_one(r, true, false);   // (never queued: its bytes were not added)
+            if (!--reaping) reap_done_cv.notify_all();
+            return;
+        }
+        reap_image_bytes[r.ledger] += r.image_bytes, reap_buffer_bytes[r.buffer_ledger] += r.buffer_bytes;
+        reap_queue.push_back(std::move(r));
+        reap_peak_count = std::max<uint64_t>(reap_peak_count, reap_queue.size()), reap_peak_bytes = std::max(reap_peak_bytes, reap_held());
+    }
+    reap_cv.notify_one();
+}
+size_t images_to_reap() {
+    std::lock_guard lk(reap_mu);   // (the reaper holds it only to take one off the queue)
+    return reap_queue.size() + (size_t)reaping;
+}
+void reaper_bytes(uint64_t images[2], uint64_t buffers[2]) {
+    std::lock_guard lk(reap_mu);
+    for (int l = 0; l < 2; l++) images[l] = reap_image_bytes[l], buffers[l] = reap_buffer_bytes[l];
+}
+uint64_t reap_now(uint64_t want, bool vram) {
+    std::vector<Reaped> taken;
+    uint64_t got = 0;   // (what goes back to the driver: the dedicated allocations' bytes in the ledger asked)
+    const int l = vram ? 0 : 1;
+    {
+        std::lock_guard lk(reap_mu);
+        if (compact_in_pass) return 0;   // (nothing of the pools freed inside a pass)
+        // (every entry with something in that ledger, until what goes back covers want: the shares of blocks give nothing back
+        // the driver counts, so with only those queued all of them go, their space for the next images of the blocks)
+        for (auto it = reap_queue.begin(); it != reap_queue.end() && got < want;) {
+            if (!it->in(l)) {
+                ++it;
+                continue;
+            }
+            got += it->returns[l];
+            taken.push_back(std::move(*it));
+            it = reap_queue.erase(it);
+        }
+        reaping += (int)!taken.empty();
+    }
+    if (taken.empty()) return 0;
+    for (Reaped& r : taken) reap(r);
+    std::lock_guard lk(reap_mu);
+    for (const Reaped& r : taken) reaped_one(r, true);
+    if (!--reaping) reap_done_cv.notify_all();
+    return got;
+}
 uint64_t allocation_size(VmaAllocation allocation) {
     VmaAllocationInfo info{};
     if (allocation) vmaGetAllocationInfo(vma, allocation, &info);
     return info.size;
+}
+bool allocation_dedicated(VmaAllocation allocation) {
+    if (!allocation) return false;
+    VmaAllocationInfo2 info{};
+    vmaGetAllocationInfo2(vma, allocation, &info);
+    return info.dedicatedMemory == VK_TRUE;
+}
+bool allocation_in_vram(VmaAllocation allocation) {
+    if (!allocation) return false;
+    VmaAllocationInfo info{};
+    vmaGetAllocationInfo(vma, allocation, &info);
+    return info.memoryType < dev.memory.memoryTypeCount &&
+           (dev.memory.memoryHeaps[dev.memory.memoryTypes[info.memoryType].heapIndex].flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT);
+}
+// (timelink) RX_VK_BUFFER_BUDGET=0: a host-visible buffer made where VMA prefers it whatever its heap's budget, as before
+static bool buffer_budget_on() {
+    static const bool on = [] {
+        const char* e = getenv("RX_VK_BUFFER_BUDGET");
+        const bool v = !(e && env_value_off(e));
+        if (!v) logf("vk: host-visible buffers made where VMA prefers them whatever their heap's budget, as before (RX_VK_BUFFER_BUDGET=0)");
+        return v;
+    }();
+    return on;
 }
 bool create_buffer(uint64_t size, VkBufferUsageFlags usage, bool host_visible, VkBuffer& buffer,
                    VmaAllocation& allocation, void** mapped, bool dedicated) {
@@ -325,7 +546,20 @@ bool create_buffer(uint64_t size, VkBufferUsageFlags usage, bool host_visible, V
     static const bool blocks = env_on("RX_VK_BLOCK_BUFFERS");
     if (dedicated && !blocks) ai.flags |= VMA_ALLOCATION_CREATE_DEDICATED_MEMORY_BIT;
     VmaAllocationInfo info{};
-    if (vmaCreateBuffer(vma, &bi, &ai, &buffer, &allocation, &info) != VK_SUCCESS) return false;
+    // (timelink) a host-visible buffer first where its heap's budget has room: asked to stay within the budgets, VMA takes
+    // the next memory type the buffer can use when the heap of the one it prefers is full. Not asked, it put a host-visible buffer
+    // the GPU reads (the staging arenas: STORAGE, for the ASTC decoder) in DEVICE_LOCAL | HOST_VISIBLE whatever that heap held. On
+    // a Legion Go (Radeon 780M, 8 GB UMA, no resizable BAR) that heap is the carve-out's 256 MB window, of which AMD's Windows
+    // driver allows 243 MB; a save load's or an area's staging took it to 252-277 MB while VRAM as a whole stood at 1.9 of 7.8 GB,
+    // and the driver refused every submit after (VK_ERROR_OUT_OF_DEVICE_MEMORY): a black screen, the sound going on. Now such an
+    // arena goes to system memory, which the GPU reads as well (the same RAM on an APU). Where no heap has room, made as before
+    VkResult made = VK_ERROR_OUT_OF_DEVICE_MEMORY;
+    if (host_visible && dev.memory_budget && buffer_budget_on()) {
+        VmaAllocationCreateInfo within = ai;
+        within.flags |= VMA_ALLOCATION_CREATE_WITHIN_BUDGET_BIT;
+        made = vmaCreateBuffer(vma, &bi, &within, &buffer, &allocation, &info);
+    }
+    if (made != VK_SUCCESS && vmaCreateBuffer(vma, &bi, &ai, &buffer, &allocation, &info) != VK_SUCCESS) return false;
     if (mapped) *mapped = info.pMappedData;
     return true;
 }
