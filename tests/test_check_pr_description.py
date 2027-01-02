@@ -551,9 +551,15 @@ class Running(unittest.TestCase):
     def test_the_workflow(self):
         wf = (ROOT / ".github" / "workflows" / "pr-description.yml").read_text(encoding="utf-8")
         on = wf.split("\non:")[1].split("\npermissions:")[0]
-        self.assertIn("pull_request_target:", on)
-        self.assertIn("types: [opened, edited, synchronize, reopened]", on)   # (edited: the title's WIP: taken off)
-        self.assertNotIn("ready_for_review", on)   # (a draft is handled by the title's WIP: prefix, not a separate event)
+        self.assertIn("pull_request:", on)
+        self.assertNotIn("pull_request_target:", on)   # (GitHub blocks pull_request_target by default on public repos since Dec 2026)
+        self.assertIn("types: [opened, edited, synchronize, reopened, ready_for_review]", on)
+        perms = wf.split("\npermissions:")[1].split("\nconcurrency:")[0]
+        self.assertIn("contents: read", perms)
+        self.assertIn("pull-requests: read", perms)
+        concurrency = wf.split("\nconcurrency:")[1].split("\njobs:")[0]
+        self.assertIn("cancel-in-progress: true", concurrency)
+        self.assertIn("ref: ${{ github.event.pull_request.base.sha }}", wf)   # (always run the base branch's checker and template)
         self.assertIn("runs-on: ubuntu-latest", wf)   # (a GitHub-hosted runner: this fork has no self-hosted label)
         self.assertRegex(wf, r"uses: actions/checkout@[0-9a-f]{40} ")   # (GitHub resolves owner/repo@ref, not a URL)
         self.assertIn("python3 -I scripts/check_pr_description.py --pr", wf)
