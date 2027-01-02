@@ -2535,6 +2535,14 @@ bool texture_alive(uint64_t gpu, const Texture* t, VkImage image) {
     return false;
 }
 
+KeptTexture keep_texture(const Texture* t) {
+    return t ? KeptTexture{t->gpu, destroy_gen, t->image} : KeptTexture{};
+}
+
+bool kept_texture_stands(const KeptTexture& k, const Texture* t) {
+    return t && k.image && (k.generation == destroy_gen || texture_alive(k.gpu, t, k.image));
+}
+
 uint32_t texture_epoch() {
     return epoch;
 }

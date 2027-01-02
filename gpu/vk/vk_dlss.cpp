@@ -361,13 +361,14 @@ int prepare(VkCommandBuffer cmd, uint32_t rw, uint32_t rh, uint32_t ow, uint32_t
         s.size_settle.pick(largest, s.feature_size, s.feature != nullptr, texture_frame_no(), kPresetSettle) != s.feature_size;
     // (a full-size frame while the largest size is smaller: the frame after DLAA, or the game's first ones before its size
     // follows the row. A feature evaluated there takes full-size buffers and keeps them: the game's own upscale draws it, a
-    // feature only sees the frames at its size. At most kFullFramesHeld in a row, should the game stay at full size)
+    // feature only sees the frames at its size. At most kFullFramesHeld in a row: should the game stay at full size, every frame
+    // after them is taken, until one comes at another size)
     static constexpr unsigned kFullFramesHeld = 30;
-    if (!native_aa && largest_w && largest_w < ow && rw == ow && rh == oh && s.full_frames_held < kFullFramesHeld) {
+    if (native_aa || !largest_w || largest_w >= ow || rw != ow || rh != oh) s.full_frames_held = 0;
+    else if (s.full_frames_held < kFullFramesHeld) {
         s.full_frames_held++;
         return *fail = "a full-size frame before the Render resolution's size", 0;
     }
-    s.full_frames_held = 0;
     if (s.feature && s.feature_ow == ow && s.feature_oh == oh && rw <= s.feature_rw && rh <= s.feature_rh &&
         rw >= s.min_rw && rh >= s.min_rh && s.feature_preset == preset && s.feature_hdr == hdr &&
         (!native_aa || s.feature_aa) && !other_size)

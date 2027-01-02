@@ -96,6 +96,10 @@ inline std::vector<int> pair_by_place(const std::vector<Placed>& now, const std:
     return pairs;
 }
 
+/// (timelink) The most bones taken of a palette. Link's has 281, and his right eye's mesh uses the last one (Longshot's 4698:
+/// at 280 that eye kept the camera's motion alone, and drifted under DLSS and FSR)
+constexpr uint64_t kMaxBones = 300;
+
 /// (timelink) Where a skinned draw is, to tell copies of one model apart: its origin plus the mean of its bones'
 /// translations. pose: the origin (12 bytes, then 4 of padding), then nbones 3 x 4 row-major matrices, as the actor pass
 /// keeps it (world = sum(w B p) + origin). A model placed by its origin differs there; copies placed by their bones at one
