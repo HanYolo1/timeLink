@@ -46,6 +46,16 @@ FIXTURE = r'''
 #include <cstring>
 #include <iterator>
 #include <mutex>
+#include <cerrno>   // (save(): what failed, the options file's mode, its move)
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#else
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
 #include <string>
 #include <utility>
 #include <vector>
@@ -77,6 +87,11 @@ int output_choice(int v) { return v; }
 int parse_output(const char*) { return 0; }
 int step_output_choice(int v, int dir) { return v + dir; }
 int output_for_aspect(int) { return opts.output_res; }
+// (the Frame generation rows in set_row: DLSS FG offered (framegen_by_dlss_offered); no DLSS FG top here (vk_dlss.cpp
+// dlss_fg_most, vk_framegen.cpp framegen_capped))
+bool framegen_by_dlss_offered() { return true; }
+int dlss_fg_most() { return 0; }
+int framegen_capped(int framegen, int) { return framegen; }
 int aspect_for_choice(int) { return opts.ultrawide; }
 int ultrawide_read = 0, aspect_started = 0;
 bool aspect_follows_host(int) { return false; }
@@ -109,6 +124,7 @@ bool can_bind() { return false; }
 uint64_t auto_for = 0, auto_fp = 0, auto_tuned = 0;
 ::auto_settings::Choice auto_choice{};
 ::auto_settings::Tuning auto_tuning{};
+void logf(const char*, ...) {}
 /* SAVE */
 void restart() {
     opts = Options{};
@@ -135,7 +151,6 @@ void temporal_reset_failure() {}
 void prompts_at_once(const Row&) {}
 /* STOPS */
 void apply_auto(bool keep_own);
-void logf(const char*, ...) {}
 /* PRESET */
 /* APPLY_AUTO */
 /* SET_ROW */

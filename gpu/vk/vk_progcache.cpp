@@ -509,8 +509,14 @@ void program_cache_read(FILE* in, std::mutex* mu, uint64_t key, const std::vecto
             Stage& st = p->stages.back();
             st.nvn_stage = r.get<int>();
             st.vk_stage = r.get<VkShaderStageFlagBits>();
+            const uint8_t* const code_p = r.p;
             std::vector<uint32_t> spirv;
             r.list(spirv);
+            if (!(d.kind & kCompressedKind) && !spirv.empty()) {
+                st.code_at = d.at + (int64_t)(code_p + 8 - payload);
+                st.code_words = spirv.size();
+                st.record_at = d.at, st.record_size = d.size;
+            }
             r.list(st.c1);
             get_info(r, st.info);
             if (r.bad || spirv.empty()) {
@@ -865,6 +871,143 @@ void program_cache_borrow(uint64_t key, const std::function<void(Program&)>& fn)
         if (p->layout) vkDestroyPipelineLayout(dev.device, p->layout, nullptr);
         if (p->set_layout) vkDestroyDescriptorSetLayout(dev.device, p->set_layout, nullptr);
     }
+}
+
+// (timelink, ported from Longshot f1b17d59 and 6d83ab42, its pull request 1844, by
+// SadTransGirl) Which programs' graphics modules program_cache_drop_loaded let go, and which of those did not make again: kept
+// here and not in Program, whose size is part of the translator's stamp (vk_shader.cpp translator_stamp, abi[]): a member added
+// there makes every player prepare every shader again. By key and variant, with the program let go beside them: one borrowed for
+// the prepare (program_cache_borrow) has the same key and variant as the one in play, and its own modules. mu is taken last
+// (after shader_mu and light_mu), and nothing is taken under it
+namespace module_remake {
+struct KeyVariant {
+    uint64_t key = 0, variant = 0;
+    bool operator==(const KeyVariant& o) const { return key == o.key && variant == o.variant; }
+};
+struct KeyVariantHash {
+    size_t operator()(const KeyVariant& k) const { return (size_t)(k.key ^ (k.variant * 0x9E3779B97F4A7C15ull)); }
+};
+struct Dropped {
+    const Program* program = nullptr;   // (the program whose graphics modules were let go)
+    bool failed = false;                // (they did not read or make again: its new pipeline states are left out, not its built ones)
+};
+std::mutex mu;
+std::unordered_map<KeyVariant, Dropped, KeyVariantHash> dropped;
+std::atomic<bool> any{false};   // (set by program_cache_drop_loaded: until then nothing here is looked up)
+std::atomic<int64_t> remade{0};   // (programs whose modules program_cache_complete_graphics made again)
+}   // namespace module_remake
+
+bool program_modules_dropped(const Program& p) {
+    if (!module_remake::any.load(std::memory_order_acquire)) return false;
+    const module_remake::KeyVariant kv{p.key, p.variant};
+    std::lock_guard rk(module_remake::mu);
+    const auto it = module_remake::dropped.find(kv);
+    return it != module_remake::dropped.end() && it->second.program == &p;
+}
+
+bool program_cache_complete_graphics(const Program& prog) {
+    if (prog.failed) return false;
+    if (!module_remake::any.load(std::memory_order_acquire)) return true;
+    const module_remake::KeyVariant kv{prog.key, prog.variant};
+    {
+        std::lock_guard rk(module_remake::mu);
+        const auto it = module_remake::dropped.find(kv);
+        if (it == module_remake::dropped.end() || it->second.program != &prog) return true;
+        if (it->second.failed) return false;
+    }
+    const auto skipped = [&](const Stage& st) {   // (a fallback program's compute stages: not in its graphics pipeline)
+        return prog.fallback && (st.vk_stage & (VK_SHADER_STAGE_COMPUTE_BIT | VK_SHADER_STAGE_TASK_BIT_EXT | VK_SHADER_STAGE_MESH_BIT_EXT));
+    };
+    const size_t head_size = disk_zstd ? kZstdHead : 16;
+    // (read with the worker's own handle on the file, and the modules made before taking light_mu: neither light_mu nor disk_mu is
+    // held across the disk reads or vkCreateShaderModule, so a dispatch or pick on the replay thread never waits behind them)
+    FILE* own_in = !disk_path.empty() ? fopen(disk_path.c_str(), "rb") : nullptr;
+    auto read_at = [&](int64_t pos, void* dst, size_t bytes) -> bool {
+        if (own_in) return _fseeki64(own_in, pos, SEEK_SET) == 0 && fread(dst, 1, bytes, own_in) == bytes;
+        std::lock_guard dk(disk_mu);
+        return disk_in && _fseeki64(disk_in, pos, SEEK_SET) == 0 && fread(dst, 1, bytes, disk_in) == bytes;
+    };
+    // (each stage's record head is checked before its code is read: a stale place is a failure, not another program's code)
+    int64_t checked_at = -1;
+    bool ok = true;
+    std::vector<VkShaderModule> made(prog.stages.size(), VK_NULL_HANDLE);
+    for (size_t i = 0; ok && i < prog.stages.size(); i++) {
+        const Stage& st = prog.stages[i];
+        if (skipped(st) || !st.code_words) continue;
+        if (st.record_at != checked_at) {
+            uint64_t head[2]{};
+            ok = st.record_size && st.record_at >= (int64_t)head_size &&
+                 read_at(st.record_at - (int64_t)head_size, head, 16) && head[0] == prog.key && head[1] == st.record_size;
+            checked_at = st.record_at;
+        }
+        std::vector<uint32_t> spirv((size_t)st.code_words);
+        ok = ok && read_at(st.code_at, spirv.data(), spirv.size() * 4);
+        if (ok) made[i] = make_module(spirv, prog.key, nullptr);
+        if (!made[i]) {
+            ok = false;
+            static std::atomic<int> logged{0};
+            if (logged++ < 20)
+                logf("vk: program cache: the code of program %016llx at %lld did not read or made no module: left out",
+                     (unsigned long long)prog.key, (long long)st.code_at);
+        }
+    }
+    if (own_in) fclose(own_in);
+    const auto destroy_made = [&] {
+        for (VkShaderModule m : made)
+            if (m) vkDestroyShaderModule(dev.device, m, nullptr);
+    };
+    std::lock_guard lk(light_mu);
+    std::lock_guard rk(module_remake::mu);
+    const auto it = module_remake::dropped.find(kv);
+    if (it == module_remake::dropped.end() || it->second.program != &prog) {   // (another worker made them first)
+        destroy_made();
+        return true;
+    }
+    if (!ok) {
+        destroy_made();
+        it->second.failed = true;
+        return false;
+    }
+    Program& p = const_cast<Program&>(prog);
+    for (size_t i = 0; i < p.stages.size(); i++) {
+        if (!made[i]) continue;
+        if (!p.stages[i].module) p.stages[i].module = made[i];
+        else vkDestroyShaderModule(dev.device, made[i], nullptr);
+    }
+    module_remake::dropped.erase(it);
+    module_remake::remade.fetch_add(1, std::memory_order_relaxed);
+    return true;
+}
+
+bool drop_loaded_modules_on() {
+    static const bool on = [] {   // (0, off, false or no: kept)
+        const char* const e = getenv("RX_VK_DROP_LOADED_MODULES");
+        return !e || !*e || !env_value_off(e);
+    }();
+    return on;
+}
+
+int64_t program_cache_remade() { return module_remake::remade.load(std::memory_order_relaxed); }
+
+size_t program_cache_drop_loaded(Program& p) {
+    if (p.compute || p.failed || p.fallback || p.stages.empty()) return 0;
+    for (const Stage& st : p.stages)
+        if (st.module && (!st.code_words || !st.record_size || !st.code_at)) return 0;   // (not remade from the file: kept)
+    const module_remake::KeyVariant kv{p.key, p.variant};
+    std::lock_guard rk(module_remake::mu);
+    if (const auto it = module_remake::dropped.find(kv); it != module_remake::dropped.end() && it->second.program != &p)
+        return 0;   // (one program let go by key and variant: another of the same ones keeps its modules)
+    // (before the first module goes: a pipeline build asks the table from here on)
+    module_remake::any.store(true, std::memory_order_release);
+    size_t n = 0;
+    for (Stage& st : p.stages) {
+        if (!st.module) continue;
+        vkDestroyShaderModule(dev.device, st.module, nullptr);
+        st.module = VK_NULL_HANDLE;
+        n++;
+    }
+    if (n) module_remake::dropped[kv] = module_remake::Dropped{&p, false};
+    return n;
 }
 
 /// (timeLink, the prepare's driver part: vk_draw.cpp warm_libraries) the key of every kept graphics and mesh program, whoever made

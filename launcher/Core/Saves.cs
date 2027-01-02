@@ -165,11 +165,28 @@ public static class Saves
         }
     }
 
+    /// oot_saves.in_save_work: path is in timeLink's working copy of a save (save-work beside save, host/nn_fs.c): the game makes
+    /// it again at each start, so it is no save to copy
+    static bool InSaveWork(string path) =>
+        new[] { System.IO.Path.GetFullPath(path), Real(path) }
+            .Any(p => p.Split(System.IO.Path.DirectorySeparatorChar, System.IO.Path.AltDirectorySeparatorChar).Contains("save-work", StringComparer.OrdinalIgnoreCase));
+
+    /// oot_saves.pending_journal: the journal of a save timeLink was still putting in place when it was stopped
+    /// (save-work/&lt;user id&gt;.journal, host/nn_fs.c): the next start finishes it, over whatever is in the save folder then
+    public static string? PendingJournal(string save)
+    {
+        var full = System.IO.Path.TrimEndingDirectorySeparator(System.IO.Path.GetFullPath(save));
+        if (!Base(Up(full)).Equals("save", StringComparison.OrdinalIgnoreCase)) return null;
+        var journal = System.IO.Path.Combine(Up(Up(full)), "save-work", Base(full) + ".journal");
+        return System.IO.Path.Exists(journal) ? journal : null;
+    }
+
     /// oot_saves.find_saves: the game's save folders under root, one per profile id, in the order found; root may be the save
     /// folder itself
     public static IReadOnlyList<SaveProfile> Find(string root)
     {
         var norm = System.IO.Path.TrimEndingDirectorySeparator(System.IO.Path.GetFullPath(root));
+        if (InSaveWork(norm)) return Array.Empty<SaveProfile>();
         var titleFolder = Base(norm).ToUpperInvariant() == Title;
         if (IsSaveFolder(norm) || (titleFolder && !Subdirs(norm).Contains("0")))
         {
@@ -470,6 +487,12 @@ public static class Saves
         // (a copy cut short between its two renames, the PC off: dst waits beside itself, and goes back first)
         if (!dryRun && !Directory.Exists(dst) && Beside(System.IO.Path.GetFullPath(dst)).Aside is var left && Directory.Exists(left))
             Directory.Move(left, System.IO.Path.GetFullPath(dst));
+        foreach (var side in new[] { src, dst })
+        {
+            if (InSaveWork(side)) throw new SaveFailure($"{side} is the game's working copy: choose the save folder beside it.");
+            if (PendingJournal(side) is { } journal)
+                throw new SaveFailure($"timeLink was stopped while it put a save in place ({journal}): start it and quit it from the game, then copy.");
+        }
         if (!force)
             foreach (var side in new[] { src, dst })
                 if (PendingCommit(side) is { } tx)
@@ -642,6 +665,8 @@ public static class Saves
                                       && !Inside(sharedReal, Real(System.IO.Path.Combine(u, "save"))) && !Inside(Real(System.IO.Path.Combine(u, "save")), sharedReal))
                           .ToList();
         if (old.Count == 0) return null;
+        // (a save cut short while it was put in place: its journal belongs with its folder, so the game finishes it there first)
+        if (old.Append(shared).Any(u => Subdirs(System.IO.Path.Combine(u, "save")).Any(id => PendingJournal(System.IO.Path.Combine(u, "save", id)) != null))) return null;
         if ((running ?? (() => Running(Platforms.Current)))().Any(n => n.Contains(timeLink.Display, StringComparison.Ordinal))) return null;
 
         // (a gather cut short between its two renames, the PC off: the shared save waits beside itself, and goes back first)

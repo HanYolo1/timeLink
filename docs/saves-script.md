@@ -32,6 +32,18 @@ Only the folder they are in differs.
 `--user <folder>` ([command line arguments](../README.md#running-the-game-from-the-command-line)), timeLink keeps its
 saves in `<folder>/save/<user id>/` instead.
 
+### The working copy
+
+The game writes into `save-work/<user id>/`, beside `save/`, and each finished save then goes into `save/<user id>/` as a
+whole (`nn::fs::Commit`, `host/nn_fs.c`). So a crash or a full disk in the middle of a save leaves the save before it.
+
+- `save-work/<user id>/` is made again at each start. It can be deleted while the game is closed, and is never copied.
+- `save-work/<user id>.journal` is there only when the game was stopped while a save was being put in place. Leave it: the
+  next start finishes that save. Until then the script and the launcher refuse to copy the save.
+- `save-work/<user id>.lock` marks the running game that uses the save. A second game on the same save can't open it.
+
+`HOS_FS_TRACE=1` logs every file the game opens, each change to a save, and each commit with its time.
+
 ## The script
 
 `scripts/oot_saves.py` needs Python 3 and nothing else. Run it from the timeLink folder (or a clone):
