@@ -81,6 +81,7 @@ POOL_FIXTURE = r'''
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include "memory_priority.h"
 #include "vram_compact.h"
 #include "texture_reserve.h"
 constexpr int VK_SUCCESS = 0, VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO = 1;
@@ -95,7 +96,7 @@ struct VkImageCreateInfo {
     struct { uint32_t width, height, depth; } extent{};
     uint32_t mipLevels{}, arrayLayers{}, samples{}, usage{};
 };
-struct VmaPoolCreateInfo { uint32_t memoryTypeIndex{}; uint64_t blockSize{}; size_t minBlockCount{}; };
+struct VmaPoolCreateInfo { uint32_t memoryTypeIndex{}; uint64_t blockSize{}; size_t minBlockCount{}; float priority{}; };
 struct Pool { VmaPoolCreateInfo info; };
 using VmaPool = Pool*;
 struct VmaAllocationCreateInfo { int usage{}, requiredFlags{}; VmaPool pool{}; };

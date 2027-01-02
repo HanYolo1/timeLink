@@ -86,6 +86,7 @@ POOL_TEST = r'''
 #include <cstdio>
 #include <mutex>
 #include <vector>
+#include "memory_priority.h"
 #include "texture_reserve.h"
 constexpr int VK_SUCCESS = 0, VK_ERROR_OUT_OF_DEVICE_MEMORY = -2;
 constexpr int VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE = 1, VMA_MEMORY_USAGE_UNKNOWN = 0, VMA_MEMORY_USAGE_AUTO = 2;
@@ -96,7 +97,7 @@ constexpr int VMA_ALLOCATION_CREATE_NEVER_ALLOCATE_BIT = 4;
 using VkResult = int;
 struct PoolTag {};
 using VmaPool = PoolTag*;
-struct VmaAllocationCreateInfo { int flags{}, usage{}, requiredFlags{}; VmaPool pool{}; };
+struct VmaAllocationCreateInfo { int flags{}, usage{}, requiredFlags{}; VmaPool pool{}; float priority{}; };
 struct VkMemoryRequirements { uint64_t size{}, alignment{}; uint32_t memoryTypeBits{}; };
 struct VkImageCreateInfo { struct { uint32_t width, height, depth; } extent{}; int format{}; };
 struct MakeTimer { MakeTimer() {} ~MakeTimer() {} };   // (its time, counted there for the log)
