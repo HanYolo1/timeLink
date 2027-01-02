@@ -869,5 +869,11 @@
   "Keep texture memory reserved": "Держать память текстур зарезервированной",
   "Recommended for your GPU": "Рекомендуется для вашего GPU",
   "Fewer stutters where new areas load on AMD cards. Uses more memory: up to 15% of your graphics card's, held in Windows' memory all session.": "Меньше подтормаживаний при загрузке новых областей на картах AMD. Расходует больше памяти: до 15% памяти видеокарты, удерживаемых в памяти Windows всю сессию.",
-  "Frees that memory when Windows runs low. AMD cards may stutter where new areas load.": "Освобождает эту память, когда Windows её не хватает. На картах AMD возможны подтормаживания при загрузке новых областей."
+  "Frees that memory when Windows runs low. AMD cards may stutter where new areas load.": "Освобождает эту память, когда Windows её не хватает. На картах AMD возможны подтормаживания при загрузке новых областей.",
+  "FASTER GAME CODE": "БОЛЕЕ БЫСТРЫЙ КОД ИГРЫ",
+  "Record which game code runs most while I play": "Записывать во время игры, какой код игры выполняется чаще всего",
+  "Use the recording in new builds (they take longer)": "Использовать запись в новых сборках (они идут дольше)",
+  "{0} min recorded so far.": "Записано {0} мин.",
+  "Nothing recorded yet.": "Пока ничего не записано.",
+  "Play about 20 minutes in different places, then build the game again. The recording stays on this PC.": "Поиграйте около 20 минут в разных местах, затем соберите игру заново. Запись остаётся на этом ПК."
 }

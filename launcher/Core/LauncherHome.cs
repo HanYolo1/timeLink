@@ -32,6 +32,8 @@ public sealed class LauncherHome
     public string Toolchains => Path.Combine(Root, "toolchains");
     /// make_game.py's --work unless the player chose another: the build files, kept between builds for a faster rebuild
     public string Work => Path.Combine(Root, "work");
+    /// Which of the game's code runs most, recorded while the player plays (HotRecording)
+    public string HotCode => Path.Combine(Root, "hot-code.txt");
     /// NVIDIA's DLSS SDK, fetched by make_game.py --fetch-ngx-sdk (TIMELINK_NGX_SDK), and AMD's FSR runtime (TIMELINK_FFX_SDK)
     public string NgxSdk => Path.Combine(Root, "ngx-sdk");
     public string FfxSdk => Path.Combine(Root, "ffx-sdk");

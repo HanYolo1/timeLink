@@ -932,6 +932,10 @@ static partial class Program
                 && w.Environment["TIMELINK_FFX_SDK"] == home.FfxSdk && w.Environment["TIMELINK_BUILDER_EXE"] == "C:/L/timeLinkLauncher.exe"
                 && w.Environment["RX_CPM"] == Path.Combine(win.ToolsRoot, "cpm") && !w.Environment.ContainsKey("EMSDK")
                 && w.Environment["PYTHONIOENCODING"] == "utf-8" && w.Environment["TIMELINK_SETUP_BASE"] == null, "Windows environment.");
+        // (the recording of the busiest code goes to the build when there is one and the player uses it)
+        string? Hot(bool use, bool there) => MakeGameCommand.For(win, request with { UseHotCode = use }, Platform.Windows, home, "L", _ => false,
+                                                                 f => there && f == home.HotCode).Environment["TIMELINK_HOT_RECORDING"];
+        Require(Hot(true, true) == home.HotCode && Hot(true, false) == null && Hot(false, true) == null, "The recording for the build.");
         var licenceless = MakeGameCommand.For(win, request with { DlssLicense = false, FsrLicense = false, Jobs = null, MemoryGb = null, PrepareShaders = true },
                                               Platform.Windows, home, "L", _ => false);
         Require(!licenceless.Arguments.Any(a => a.StartsWith("--fetch") || a.StartsWith("--accept") || a == "--fsr" || a == "--no-prepare-shaders")
@@ -1006,15 +1010,27 @@ static partial class Program
                 "Play gives the game the user folder it is given (--user), on Linux too; none, no argument.");
         // (the launcher's switches: RX_VK_KEEP_TEXTURE_RESERVE=1 for a reserve kept on Windows; the player's own value stays)
         var keep = new LauncherSettings { KeepTextureReserve = true };
-        Require(GamePlay.Switches(keep, Array.Empty<string>(), Platform.Windows) is { Count: 1 } kept && kept["RX_VK_KEEP_TEXTURE_RESERVE"] == "1"
-                && GamePlay.Switches(keep, Array.Empty<string>(), Platform.Linux).Count == 0
-                && GamePlay.Switches(new LauncherSettings(), new[] { SystemInfo.Amd }, Platform.Windows).ContainsKey("RX_VK_KEEP_TEXTURE_RESERVE")
-                && GamePlay.Switches(new LauncherSettings(), new[] { SystemInfo.Nvidia }, Platform.Windows).Count == 0,
+        Require(GamePlay.Switches(keep, Array.Empty<string>(), Platform.Windows, home) is { Count: 1 } kept && kept["RX_VK_KEEP_TEXTURE_RESERVE"] == "1"
+                && GamePlay.Switches(keep, Array.Empty<string>(), Platform.Linux, home).Count == 0
+                && GamePlay.Switches(new LauncherSettings(), new[] { SystemInfo.Amd }, Platform.Windows, home).ContainsKey("RX_VK_KEEP_TEXTURE_RESERVE")
+                && GamePlay.Switches(new LauncherSettings(), new[] { SystemInfo.Nvidia }, Platform.Windows, home).Count == 0,
                 "The textures' reserve: kept on Windows when picked, or unpicked with AMD; never on Linux.");
-        var switches = GamePlay.Switches(keep, Array.Empty<string>(), Platform.Windows);
+        var switches = GamePlay.Switches(keep, Array.Empty<string>(), Platform.Windows, home);
         Require(GamePlay.StartInfo("/g", Platform.Windows, env, switches: switches).Environment["RX_VK_KEEP_TEXTURE_RESERVE"] == "1"
                 && !GamePlay.StartInfo("/g", Platform.Windows, env).Environment.ContainsKey("RX_VK_KEEP_TEXTURE_RESERVE"),
                 "Play gives the game the launcher's switches.");
+        // (the recording of the busiest code: off unless turned on, on both systems, in the launcher's home)
+        var record = new LauncherSettings { RecordHotCode = true, KeepTextureReserve = false };
+        Require(!new LauncherSettings().RecordHotCode && new LauncherSettings().UseHotCode
+                && GamePlay.Switches(record, Array.Empty<string>(), Platform.Windows, home) is { Count: 1 } rw && rw["HOS_HOT_RECORD"] == home.HotCode
+                && GamePlay.Switches(record, Array.Empty<string>(), Platform.Linux, home)["HOS_HOT_RECORD"] == home.HotCode,
+                "The busiest code is recorded only when the player turned it on.");
+        var hot = Path.Combine(Folder("hot-code"), "hot-code.txt");
+        Require(HotRecording.Minutes(hot) == null, "No recording.");
+        File.WriteAllText(hot, "timeLink hot code 1\nseconds 750\nf_80001000 5\n");
+        Require(HotRecording.Minutes(hot) == 12, "A recording's minutes.");
+        File.WriteAllText(hot, "something else\n");
+        Require(HotRecording.Minutes(hot) == null, "Another file is not a recording.");
         var own = new Dictionary<string, string>(env) { ["rx_vk_keep_texture_reserve"] = "0" };
         Require(GamePlay.Environment(Platform.Windows, own, switches)["RX_VK_KEEP_TEXTURE_RESERVE"] == "0",
                 "A switch the player set in the launcher's environment stays theirs (Windows' names ignore case).");

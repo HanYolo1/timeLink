@@ -261,6 +261,34 @@ public sealed class SettingsViewModel : ViewModelBase
         }
     }
 
+    /// The game records which of its code runs most while the player plays (LauncherSettings.RecordHotCode)
+    public bool RecordHotCode
+    {
+        get => s.RecordHotCode;
+        set
+        {
+            s.RecordHotCode = value;
+            Save();
+            Raise();
+        }
+    }
+
+    /// Builds use that recording (LauncherSettings.UseHotCode)
+    public bool UseHotCode
+    {
+        get => s.UseHotCode;
+        set
+        {
+            s.UseHotCode = value;
+            Save();
+            Raise();
+        }
+    }
+
+    public string HotCodeHint => Tr.Sentences(
+        HotRecording.Minutes(Main.Service.Home.HotCode) is int m ? Tr.F("{0} min recorded so far.", m) : Tr.T("Nothing recorded yet."),
+        Tr.T("Play about 20 minutes in different places, then build the game again. The recording stays on this PC."));
+
     public string Version => "timeLink Launcher " + (typeof(SettingsViewModel).Assembly.GetName().Version?.ToString(3) ?? "3.0.0");
 
     public Command DoneCommand { get; }

@@ -833,5 +833,11 @@
   "Keep texture memory reserved": "Textuurgeheugen gereserveerd houden",
   "Recommended for your GPU": "Aanbevolen voor je GPU",
   "Fewer stutters where new areas load on AMD cards. Uses more memory: up to 15% of your graphics card's, held in Windows' memory all session.": "Minder haperingen bij het laden van nieuwe gebieden op AMD-kaarten. Gebruikt meer geheugen: tot 15% van dat van je videokaart, de hele sessie vastgehouden in het geheugen van Windows.",
-  "Frees that memory when Windows runs low. AMD cards may stutter where new areas load.": "Geeft dat geheugen vrij als Windows krap komt te zitten. AMD-kaarten kunnen haperen bij het laden van nieuwe gebieden."
+  "Frees that memory when Windows runs low. AMD cards may stutter where new areas load.": "Geeft dat geheugen vrij als Windows krap komt te zitten. AMD-kaarten kunnen haperen bij het laden van nieuwe gebieden.",
+  "FASTER GAME CODE": "SNELLERE SPELCODE",
+  "Record which game code runs most while I play": "Tijdens het spelen vastleggen welke spelcode het meest draait",
+  "Use the recording in new builds (they take longer)": "De opname gebruiken voor nieuwe builds (die duren langer)",
+  "{0} min recorded so far.": "Tot nu toe {0} min vastgelegd.",
+  "Nothing recorded yet.": "Nog niets vastgelegd.",
+  "Play about 20 minutes in different places, then build the game again. The recording stays on this PC.": "Speel ongeveer 20 minuten op verschillende plekken en bouw het spel dan opnieuw. De opname blijft op deze pc."
 }

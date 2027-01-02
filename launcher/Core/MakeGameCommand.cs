@@ -14,7 +14,8 @@ public abstract record BuildSource
 /// A build's choices (the wizard's settings step, LauncherSettings). Out is not used by an update (the folder is the update's)
 public sealed record BuildRequest(
     BuildSource Source, string? Out, string? Language = null, string? Work = null, int? Jobs = null, int? MemoryGb = null,
-    bool PrepareShaders = true, bool Dlss = false, bool DlssLicense = false, bool Fsr = false, bool FsrLicense = false);
+    bool PrepareShaders = true, bool Dlss = false, bool DlssLicense = false, bool Fsr = false, bool FsrLicense = false,
+    bool UseHotCode = false);
 
 /// make_game.py as the 2.x Builders start it (Runner.Info and MainWindow.Run on Windows; builder/linux/AppRun and
 /// timeLink_builder.py on Linux): the program, its arguments, its folder and the environment changes (null: removed)
@@ -72,6 +73,8 @@ public sealed record MakeGameCommand(
             // (DLSS and FSR only when ticked: one set on the PC is not passed on either)
             ["TIMELINK_NGX_SDK"] = dlss ? home.NgxSdk : null,
             ["TIMELINK_FFX_SDK"] = fsr && windows ? home.FfxSdk : null,
+            // (what the player recorded while playing, when there is a recording and it is to be used)
+            [HotRecording.BuildVariable] = r.UseHotCode && fileExists(home.HotCode) ? home.HotCode : null,
             ["TIMELINK_MEM_LIMIT_GB"] = r.MemoryGb?.ToString(CultureInfo.InvariantCulture),
         };
         if (windows && r.Jobs is int workers) env["TIMELINK_JOBS"] = workers.ToString(CultureInfo.InvariantCulture);
@@ -159,11 +162,13 @@ public static class GamePlay
 
     /// The game's switches the launcher's settings set (timeLink_env.txt's names): RX_VK_KEEP_TEXTURE_RESERVE=1 when the textures'
     /// memory stays reserved (LauncherSettings.KeepTextureReserveFor). Windows only: the hitch it saves is AMD's Windows driver's,
-    /// and the memory it costs is Windows' commit (Linux overcommits)
-    public static Dictionary<string, string> Switches(LauncherSettings settings, IReadOnlyCollection<string> gpus, Platform platform)
+    /// and the memory it costs is Windows' commit (Linux overcommits). And where to record which code runs most, when the player
+    /// turned that on (LauncherSettings.RecordHotCode)
+    public static Dictionary<string, string> Switches(LauncherSettings settings, IReadOnlyCollection<string> gpus, Platform platform, LauncherHome home)
     {
         var switches = new Dictionary<string, string>(StringComparer.Ordinal);
         if (platform == Platform.Windows && settings.KeepTextureReserveFor(gpus)) switches["RX_VK_KEEP_TEXTURE_RESERVE"] = "1";
+        if (settings.RecordHotCode) switches[HotRecording.Variable] = home.HotCode;
         return switches;
     }
 

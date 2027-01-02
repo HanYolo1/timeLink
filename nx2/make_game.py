@@ -55,6 +55,7 @@ import disk as _disk
 import kit as _kit
 import object_store as _object_store
 import lift_store as _lift_store
+import hot_list as _hot_list
 # (timelink) RX_TARGET=windows on Linux: the Windows game, with llvm-mingw's Linux release (TIMELINK_MINGW, or llvm-mingw
 # beside the builder), to run under Proton or copy to a Windows PC
 LINUX, CROSS = not _toolchain.windows(), _toolchain.windows() and os.name != "nt"
@@ -2316,6 +2317,9 @@ def main(a=None):
     src = os.path.join(ROOT, "work", "image", "chunks.txt")   # (where the lifted code's files begin: addresses)
     if os.path.exists(src):
         copy_writable(src, os.path.join(work, "image", "chunks.txt"))
+    # (the player's own recording of what the game runs most, from the launcher: host/hot_record.c. A developer's list, copied above,
+    # comes first)
+    _hot_list.use_recording(os.environ.get("TIMELINK_HOT_RECORDING"), work, lambda s: print(s, flush=True))
     env = {"OOT_WORK": work, "OOT_EXEFS": exefs, "OOT_ROMFS": romfs, "OOT_DUMP": out, "RX_RELEASE": "1", "A64_HOT_CHUNK": "1"}
     if os.path.exists(os.path.join(work, "hot_funcs.txt")):
         env["A64_HOT_FUNCS"] = os.path.join(work, "hot_funcs.txt")

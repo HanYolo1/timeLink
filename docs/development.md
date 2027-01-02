@@ -348,6 +348,7 @@ case-sensitive, and an unknown one is ignored.
 | `HOS_PROFILE=<seconds>` | Every interval, the busiest threads in the log; it also starts the samplers below |
 | `HOS_SAMPLE=<thread>` + `HOS_SAMPLE_FILE=<file>` | One thread's stacks, sampled every millisecond (needs `HOS_PROFILE`); `python -I scripts/prof.py <file>` reads them |
 | `HOS_SAMPLE_ALL=<file>` | Every game and renderer thread every 2 ms while `<file>.go` exists (needs `HOS_PROFILE`); `scripts/crit.py`, `scripts/vkprof.py`, `scripts/hotlist.py` and `scripts/cpu_report.py` (the [CPU profile](cpu-profile.md): CPU time by category, thread and function, and what limits the frame) read it (on Linux with `RX_MAPS=<game folder>`: they name frames from its `timeLink` and `timeLink_vk.so`) |
+| `HOS_HOT_RECORD=<file>` | Which lifted functions run most, recorded while playing ([the player's recording](#the-players-recording-of-the-busiest-code)); the launcher sets it when *Record which game code runs most while I play* is on |
 | `HOS_CHAIN=<file>` | While `<file>.go` exists, every wait of a game thread that blocks, every signal that can end one, every sleep and every present, with the time, the thread, the object and the caller; written to `<file>` when `<file>.go` goes away (about 2 million records at most). `python -I scripts/chain.py <file> [<HOS_SAMPLE_ALL file>]` walks each frame back from its present (the thread that ran, the wait that stopped it, the thread whose signal ended it) and prints the frame's critical path by thread: running, wake-ups, sleeps, and, with a sample file of the same run, the functions on it |
 | `HOS_HLE_STATS=1` | About every 5 s, calls of each HLE function and host call (`hle:` lines, most called first), with measured monotonic clock boundaries. `scripts/cpu_report.py --calls` joins complete blocks to native frames in that clock span; per-call occupancy estimates require the same run's timestamped stacks. Off by default; take performance numbers from a run without counting |
 | `HOS_THREAD_TIMES=<seconds>` | Every interval, the threads that used over 5% of a core |
@@ -502,6 +503,7 @@ A build reads and writes tens of gigabytes. When the game folder or the build fi
 | `TIMELINK_KEEP_BUILD_FILES=1` | Keeps the lifted C and the objects after a build, so that the next one compiles only what changed |
 | `TIMELINK_PROMPT_JOBS=<n>` | Processes that draw the button prompts' faces (default one a face, at most the CPU threads and one per GB free) |
 | `TIMELINK_OBJ_STORE=<dir>` | One store of compiled objects for every work folder (`nx2/object_store.py`): a build in a new `--work` folder compiles only what no other folder built with the same compiler and headers. Hard links (a copy across drives), so keep it on the work folders' drive. Off when unset, empty or `0`; `scripts/dev_packs.py` turns it on (below) |
+| `TIMELINK_HOT_RECORDING=<file>` | `make_game.py` makes `work/hot_funcs.txt` from that recording (`nx2/hot_list.py`), so its functions are built at `-O2`; a list of your own in the checkout's `work/` comes first |
 | `TIMELINK_LIFT_STORE=<dir>` | Translations kept for every work folder (`nx2/lift_store.py`): after a lift, its C, image, chunk boundaries and hot pieces are saved under the lift key without the work and game folders' paths (`make_game.py lift_share_key`), and a new `--work` folder whose key matches copies them (copy-on-write clones on btrfs and XFS) instead of translating the game. Never hard links. `TIMELINK_LIFT_STORE_KEEP=<n>` keeps the newest n (3). Off when unset, empty or `0`; `scripts/dev_packs.py` turns it on |
 | `TIMELINK_OBJ_STORE_GB=<n>`, `TIMELINK_OBJ_STORE_DAYS=<n>` | The store's own clean-up after each `make_game.py` build: an object no work folder holds goes once nobody used it for 14 days, and the oldest first while those come to more than 8 GB. One a work folder holds stays: it costs no space of its own |
 | `TIMELINK_FORCE_PROMPTS=1` | Regenerates button-prompt assets even when unchanged. Unset, empty, `0`, `false`, `off` and `no` (case-insensitive, surrounding spaces ignored) are off |
@@ -581,6 +583,26 @@ what you test.
 
 **Never use it for numbers:** no fps or frame-time measurements, build timings, hitch or stutter checks, profiles,
 and no release or player build. Build those with the defaults.
+
+#### The player's recording of the busiest code
+
+A release ships no hot list, so a player's game is built at `-O1` throughout. A player can make the list on their own PC:
+
+1. In the launcher's Settings, *Record which game code runs most while I play* starts the game with `HOS_HOT_RECORD`.
+   `host/hot_record.c` looks at the game's running threads every 10 ms at most and counts the lifted function each is in.
+   It adds to the launcher's `hot-code.txt` every 30 s, and stops for good at an hour of play.
+2. The next build (*Use the recording in new builds*, `TIMELINK_HOT_RECORDING`) lists the functions that hold 85 % of the
+   samples, 1,500 at most (`nx2/hot_list.py`). They are built as the hot pieces above, without a play profile, so that build takes longer.
+   A recording of fewer than 30,000 samples is not used.
+
+- **Its cost:** a thread is stopped only while its registers and the top of its stack are copied. The recorder times that
+  and looks less often when it would pass about 0.3 % of a busy thread's time. The log's `hot code:` lines give the numbers.
+- **It stays on the PC:** the file holds addresses in the game and counts, no code, but it is made from playing. Never
+  commit one or attach it to an issue.
+- **A game built with a recording doesn't record:** its hot functions are inlined into each other, and the counts would
+  name other functions.
+- **Three functions are never listed** (`hot_list.stay_cold`): their patches replace a float helper's call, which the lift
+  writes differently in a hot function. `tests/test_hot_record.py` fails when a new patch does the same and isn't there.
 
 #### The renderer's play profile
 
