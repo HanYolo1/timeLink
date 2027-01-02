@@ -65,8 +65,9 @@ class Anchor(unittest.TestCase):
         counted = int(git("rev-list", "--count", "%s..HEAD" % since) or 0)
         self.assertGreater(counted, 0, "the anchor is behind HEAD, so the count is real")
 
-        # The newest nightly tag names its own number: nightly-<n>-<short sha>. A stale anchor puts the count far above
-        # every real number, so the two stop agreeing.
+        # A nightly tag names its own number: nightly-<n>-<short sha>, the commits from the anchor to its commit. With a stale
+        # anchor that count is far from every real number, so the two stop agreeing. Counted at the tag, not at HEAD: a hundred
+        # commits merged together after the last nightly (#51) are no sign of a stale anchor.
         #
         # Only tags whose commit is on this fork's main count. A clone that ran `git fetch --tags` also carries
         # upstream's nightlies, which number from upstream's own first commit and run far ahead of ours (324-363
@@ -86,14 +87,15 @@ class Anchor(unittest.TestCase):
             commit = git("rev-list", "-n", "1", tag)
             if not commit or not is_ancestor(commit, "HEAD"):
                 continue   # (upstream's: not on this fork's main)
-            nights.append(int(parts[1]))
+            nights.append((int(parts[1]), commit))
         if not nights:
             self.skipTest("no nightly tag on this fork's main to compare against")
-        recent = [n for n in nights if n < 1000] or nights   # (see above: 2300 is the rewrite's leftover)
-        last = max(recent)
-        self.assertLessEqual(abs(counted - last), 25,
-                             "commits since the anchor (%d) are far from the last nightly number (%d): the anchor is "
-                             "probably stale after a rewrite" % (counted, last))
+        recent = [n for n in nights if n[0] < 1000] or nights   # (see above: 2300 is the rewrite's leftover)
+        last, commit = max(recent)
+        at_tag = int(git("rev-list", "--count", "%s..%s" % (since, commit)) or 0)
+        self.assertEqual(at_tag, last, "nightly %d has %d commits since the anchor: the anchor is probably stale after a "
+                                       "rewrite" % (last, at_tag))
+        self.assertGreaterEqual(counted, last, "HEAD holds the last nightly, so its own number is no lower")
 
     def published_stables(self):
         """This fork's stable releases (vX.Y.Z whose commit is on this fork's main), as published_rcs reads its candidates"""
