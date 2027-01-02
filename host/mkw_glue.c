@@ -849,6 +849,31 @@ void hos_memory_map_log(void) {
             (unsigned long long)(top[3].bytes >> 20), (unsigned long long)top[4].base, (unsigned long long)(top[4].bytes >> 20),
             (unsigned long long)top[5].base, (unsigned long long)(top[5].bytes >> 20));
 }
+/* (timelink) how much of the guest's memory is committed, in the log once a minute (nn_vi.c): the heap is committed as the game first
+   touches it, so it is part of what the process's private memory grows by, beside VRAM and the driver's own. On a thread of its own:
+   a walk over the window's regions takes a moment */
+static DWORD WINAPI guest_commit_log(LPVOID unused) {
+    (void)unused;
+    uint64_t committed = 0, regions = 0;
+    for (uint64_t a = 0; a < HOS_GUEST_SPACE;) {
+        MEMORY_BASIC_INFORMATION m;
+        if (!VirtualQuery(GP(a), &m, sizeof m)) break;
+        const uint64_t end = (uint64_t)((uint8_t *)m.BaseAddress + m.RegionSize - (uint8_t *)GP(0));
+        if (m.State == MEM_COMMIT) committed += m.RegionSize, regions++;
+        a = end > a ? end : a + 0x1000;
+    }
+    hos_log("mem: the game's own memory: %llu MB committed in %llu regions", (unsigned long long)(committed >> 20),
+            (unsigned long long)regions);
+    return 0;
+}
+void hos_guest_commit_log(void) {
+#ifdef _WIN32   /* (Linux commits nothing lazily: its VirtualQuery stand-in calls every guest page committed) */
+    const HANDLE h = CreateThread(NULL, 0, guest_commit_log, NULL, 0, NULL);
+    if (h) CloseHandle(h);
+#else
+    (void)guest_commit_log;
+#endif
+}
 void hos_ultrawide_apply(void) {}                 /* (totk_ultrawide.c) */
 float hos_view_aspect;                            /* (totk_ultrawide.c: 0, the game's own 16:9) */
 void hos_host_thread_register_self(const char *name) {   /* (hos_prof.c: names for its stats; here the thread's description) */

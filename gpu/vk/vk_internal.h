@@ -405,6 +405,11 @@ bool swapchain_made_ready();   // (vk_replay.cpp: and so the swapchain can be de
 int swapchain_framegen();   // (vk_main.cpp: frame generation's fixed multiplier as the swapchain is made for it, 0 none)
 /// (timelink) present_image's frame slots (vk_replay.cpp frames[]), at most; ImGui keeps one more vertex buffer (vk_imgui.cpp)
 constexpr int kPresentSlotsMax = 8;
+/// (timelink, vk_replay.cpp) The upscaler's evaluation in a recording's command buffer, timed for the log (gpu_split.h); false: not
+bool gpu_upscaler_begin(VkCommandBuffer cmd);
+void gpu_upscaler_end(VkCommandBuffer cmd);
+/// (timelink, vk_gpu_state.cpp) The NVIDIA card's clocks and load now, a log line from a worker thread
+void gpu_state_log();
 int present_slots_for(int framegen, bool two_sets);   // (vk_replay.cpp: the slots present_image uses; create_swapchain's)
 bool swapchain_dlssg();     // (vk_main.cpp: and DLSS-G makes its sets: V-Sync Auto's FIFO)
 void retire_swapchain();   // (dev.present_mu held)

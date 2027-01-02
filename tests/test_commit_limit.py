@@ -4,7 +4,7 @@ limit at 33.9 GB of its own. A guest commit then failed while an area loaded and
 
 Checked here:
 - the textures' budget has a commit rule: below RX_VK_COMMIT_RESERVE_MB of headroom (GlobalMemoryStatusEx's ullAvailPageFile,
-  Windows only) the shortfall comes off the budget and the rule's budget, as the driver's limit's excess does;
+  Windows only) what of the shortfall an eviction can give back (vram_compact::commit_excess) comes off the budget;
 - hos_commit and the first-touch handler wait at the commit limit (1455) and commit again before they give up, and they log a
   failure the same way (commit_refused: the out-of-memory notice).
 - the first-touch handler tries a page another thread committed again on Windows only (#ifdef _WIN32): on Linux every fault in
@@ -37,13 +37,19 @@ def main():
     reserve = block(tex, "static uint64_t commit_reserve()")
     if "RX_VK_COMMIT_RESERVE_MB" not in reserve or "2560ull << 20" not in reserve:
         raise SystemExit("FAIL: commit_reserve is not RX_VK_COMMIT_RESERVE_MB with a 2560 MB default")
-    rule = re.search(r"if \(reserve && commit_headroom\(&commit_free\) && commit_free < reserve\) \{(.*?)\n        \}", tex, re.S)
+    if "const bool commit_near = reserve_commit && commit_headroom(&commit_free) && commit_free < reserve_commit;" not in tex:
+        raise SystemExit("FAIL: the commit rule does not read the headroom only with a reserve set")
+    rule = re.search(r"\n    if \(commit_near\) \{(.*?)\n    \}", tex, re.S)
     if not rule:
         raise SystemExit("FAIL: the textures' budget has no commit rule")
     body = rule.group(1)
-    for need in ("const uint64_t over = reserve - commit_free;",
-                 "budget = std::min(budget, total_bytes > over ? total_bytes - over : 0);",
-                 "rule_budget = std::min(rule_budget, total_bytes > over ? total_bytes - over : 0);"):
+    # (only what gives commit back goes, the long unused first; the young ones too with less than half the reserve left)
+    for need in ("const uint64_t over = reserve_commit - commit_free;",
+                 "pooled ? vram_compact::commit_excess(over, pool_blocks, pool_free, pool_kept) : over;",
+                 "const uint64_t to = total_bytes > excess ? total_bytes - excess : 0;",
+                 "if (pooled && to < budget) evict_to = to;",
+                 "budget = std::min(budget, to);",
+                 "if (!pooled || vram_compact::commit_short(commit_free, reserve_commit)) rule_budget = std::min(rule_budget, to);"):
         if need not in body:
             raise SystemExit("FAIL: the commit rule lacks: " + need)
     # (the rule sits before the excess's eviction target is worked out, which reads rule_budget)

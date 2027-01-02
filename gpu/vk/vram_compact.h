@@ -84,6 +84,25 @@ inline uint64_t rest(bool is_pressed) { return is_pressed ? 120 : 600; }
 /// it let the cache grow until the count was at the limit (99% eight times in five minutes, 850 MB free where no texture goes)
 inline uint64_t reclaimable(uint64_t block_free, uint64_t pool_free) { return std::min(block_free, pool_free); }
 
+/// What the textures let go of near Windows' commit limit (vk_texture.cpp's commit rule), with `over` bytes of its reserve gone: only
+/// what gives commit back. Commit counts the pool's blocks whole, and the blocks made at the start (kept) stay whatever is in them,
+/// so textures are evicted until those left fit, with kFill of the space used, in the blocks that remain once `over` of them is given
+/// back; the compaction then empties the rest. Asked for the whole of `over` whatever it gave back, a ratchet: an RTX 5070 Ti with
+/// 32 GB of RAM sat below the reserve for most of an hour's play with the pool at its 18 blocks (2304 MB) for 94% of it, ~1 GB of
+/// images in them. Every pass evicted ~500 MB, no block could go, the commit stayed as it was, and 90,000 to 230,000 textures went a
+/// session, made and uploaded again as the camera turned
+inline constexpr uint64_t kFillNum = 15, kFillDen = 16;
+inline uint64_t commit_excess(uint64_t over, uint64_t block_bytes, uint64_t free_bytes, uint64_t kept) {
+    const uint64_t give = std::min(over, block_bytes - std::min(block_bytes, kept));
+    if (!give) return 0;
+    const uint64_t images = block_bytes - std::min(block_bytes, free_bytes), room = (block_bytes - give) / kFillDen * kFillNum;
+    return images > room ? images - room : 0;
+}
+
+/// Whether the commit rule takes textures unused for a second too (the eviction's own time), not only those unused for
+/// kReserveUnused: with less than half the reserve left, as an area coming in can take the rest at once
+inline bool commit_short(uint64_t commit_free, uint64_t reserve) { return commit_free < reserve / 2; }
+
 /// The texture budget that holds the count, as it will be once a run has given `reclaim` back, at pct% of the allowance:
 /// what the textures hold (total) less the excess, and never more than the budget was
 inline uint64_t held_budget(uint64_t budget, uint64_t total, uint64_t used, uint64_t reclaim, uint64_t allowed, uint64_t pct) {
