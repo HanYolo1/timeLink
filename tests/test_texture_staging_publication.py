@@ -40,6 +40,9 @@ def main():
     stop = astc.index("    const uint64_t align =", astc.index("    const uint64_t staged ="))
     astc = astc[:stop].replace("    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, astc_pipe);", "    consume(cmd);")
     actual += "\n" + astc + "    (void)all; return true;\n}\n"
+    actual = ("using mkwvk::UploadCopies;\nUploadCopies& copies_bg() { static UploadCopies c; return c; }\nbool copies_on() { return copies_bg().on(); }\n"
+              "struct StagedRange { VmaAllocation allocation; uint64_t offset, bytes; };\nstd::vector<StagedRange> staged_bg;\n"
+              "int64_t bg_bytes = 0;\n") + actual
     cpu = block(tex, "bool upload_inner(Texture& tex, const Ranges* dirty) {")
     start = cpu.index("                    if (!some) continue;")
     start = cpu.index("\n", start) + 1
@@ -48,9 +51,11 @@ def main():
     end = cpu.index("                copies.push_back(c);", start) + len("                copies.push_back(c);")
     # The publication site must remain after conversion workers joined and before a copy is queued.
     assert cpu.index("for (std::thread& t : pool) t.join();") < start < cpu.index("vkCmdCopyBufferToImage(upload_cmd(), buffer, tex.image", start)
-    actual += "\nvoid cpu_slice(Staging st, uint64_t out_bytes) {\n" + cpu[start:end] + "\n}\n"
+    actual += "\nvoid cpu_slice(Staging st, uint64_t out_bytes) {\n    const bool in_bg = false;\n" + cpu[start:end] + "\n}\n"
     fixture = (ROOT / "tests/texture_staging_publication_test.cpp").read_text(encoding="utf-8").replace("/* ACTUAL */", actual)
     fixture = f'#include <atomic>\n#include <thread>\n#include "{(ROOT / "gpu/vk/upload_tune.h").as_posix()}"\n' + fixture
+    # (the copies made in place here, as with RX_VK_UPLOAD_THREADS=0: tests/test_upload_copies.py has those handed over)
+    fixture = f'#include "{(ROOT / "gpu/vk/upload_copies.h").as_posix()}"\n' + fixture
     with tempfile.TemporaryDirectory(prefix="texture-staging-") as temp:
         cpp, exe = Path(temp) / "fixture.cpp", Path(temp) / "fixture.exe"
         cpp.write_text(fixture, encoding="utf-8")
