@@ -112,7 +112,18 @@ void hos_log(const char *fmt, ...) {
 void hos_fatal(Ctx *c, const char *fmt, ...) { (void)c; (void)fmt; abort(); }
 int hos_vcore_away(void) { return 0; }
 void hos_vcore_back(void) {}
-int hos_commit(uint64_t a, uint64_t n) { return a < sizeof test_guest && n <= sizeof test_guest - a; }
+_Atomic uint64_t test_hold_at;   /* (a read into this address stops inside its call until it is 0) */
+_Atomic int test_held;
+int hos_commit(uint64_t a, uint64_t n) {
+    while (a && a == atomic_load(&test_hold_at)) {
+        atomic_store(&test_held, 1);
+#ifdef _WIN32
+        Sleep(1);
+#else
+        nanosleep(&(struct timespec){0, 1000000}, NULL);
+#endif
+    }
+    return a < sizeof test_guest && n <= sizeof test_guest - a; }
 int64_t hos_now_ns(void) {
 #ifdef _WIN32
     return (int64_t)GetTickCount64() * 1000000;
@@ -917,6 +928,52 @@ def process_cases(libpath, tmp):
             worker.close()
 
 
+def handle_cases(lib, tmp):
+    """CloseFile waits for its own file's calls, and for no other file's"""
+    f = Fs(lib, tmp / "handles")
+    (f.c / "slow.sav").write_bytes(b"slow")
+    (f.c / "other.sav").write_bytes(b"other")
+    f.mount()
+    hold, held = ctypes.c_uint64.in_dll(lib, "test_hold_at"), ctypes.c_int.in_dll(lib, "test_held")
+    slow, other = f.open("slow.sav", 1), f.open("other.sav", 1)
+    hold.value, held.value = 131072, 0
+    results = {}
+
+    def run(name, *args):   # (daemon: a call that never returns fails the check, not the exit)
+        thread = threading.Thread(target=lambda: results.update({name: f.call(*args)}), daemon=True)
+        thread.start()
+        return thread
+
+    reading = run("read", "read", slow, 0, 131072, 4)
+    until = time.monotonic() + 10
+    while not held.value and time.monotonic() < until:
+        time.sleep(0.001)
+    try:
+        assert held.value, "the read did not start"
+        closing = run("close other", "close", other)
+        closing.join(5)
+        assert not closing.is_alive(), "closing one file waited for another file's read"
+        own = run("close", "close", slow)
+        own.join(0.3)
+        assert own.is_alive(), "a file was closed during its own read"
+        again = run("open", "open", 1032, f.path("other.sav"), 1)   # (and the files opened and read meanwhile)
+        again.join(5)
+        assert not again.is_alive() and results["open"] == 0, "opening a file waited for another file's close"
+        other = ctypes.c_uint64.from_buffer(f.guest, 1032).value
+        second = run("read other", "read", other, 0, 196608, 5)
+        second.join(5)
+        assert not second.is_alive(), "a read waited for another file's close"
+        assert results["read other"] == 0 and bytes(f.guest[196608:196613]) == b"other"
+    finally:
+        hold.value = 0
+    reading.join(10), own.join(10)
+    assert not reading.is_alive() and not own.is_alive()
+    assert results["read"] == 0 and bytes(f.guest[131072:131076]) == b"slow"
+    f.close(other)
+    f.unmount()
+    print("PASS (handles): a close waits for its own file's read and for no other file's", flush=True)
+
+
 def close_worker(libpath, root):
     """A close while a Commit runs (it holds save_lock from its start to its end): the close waits for it, and no
     Commit starts after it"""
@@ -1030,6 +1087,7 @@ def main():
                                "-lpthread", "-ldl", "-o", str(libpath)], check=True)
         run_cases(ctypes.CDLL(str(libpath)), tmp, args.case)
         if args.case == "all":
+            handle_cases(ctypes.CDLL(str(libpath)), tmp)
             process_cases(libpath, tmp)
             close_cases(libpath, tmp)
     print("PASS: save commit HLE checks")
