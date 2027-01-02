@@ -45,6 +45,9 @@ uint32_t stage_handle(const NvnState& s, const Stage& st, uint32_t program, uint
 /// The handles of elements 0 .. count-1 of such a table (one shadow map per light, say), into out: stage_handle for each,
 /// with the constant words and storage buffer addresses the program reads read once
 void stage_handles(const NvnState& s, const Stage& st, uint32_t program, uint32_t count, uint32_t* out);
+/// (timelink) stage_handles for a draw: the elements behind the game's own count of the table's records give 0, no texture
+/// (vk_handle_table.cpp). key: the program's, for the log line that names which programs a table's count cuts
+void table_handles(const NvnState& s, const Stage& st, uint32_t program, uint32_t count, uint32_t* out, uint64_t key);
 
 /// A translated program variant: its stages, in descriptor order. The pipeline layout and pipelines made for it live
 /// in vk_pipeline.cpp (keyed by key).
