@@ -56,6 +56,7 @@ struct Options {
     int fps_corner = 0;   // (timelink) its corner: 0 top right, 1 top left, 2 bottom right, 3 bottom left
     int menu_shortcut = 2;   // 0 Insert or F1, 1 F1 only, 2 Insert, F1 or Esc (F1 always opens the menu). 2 by default, as a PC
                              // game's pause menu; an older file's 0, the default it then was, moves to 2 (options_version 5)
+    int screenshot_key = 1;   // (timelink) the player's screenshots (vk_screenshot.h): 0 Off, else shot_keys (vk_menu.cpp), 1 F12
     int compact_menu_key = 0; // 0 Right Shift, 1 Right Ctrl (key to switch to or open the compact menu)
     int menu_size = 2;   // (timelink) the overlays' size: 1 Small, 2 Medium, 3 Large (gpu/vk/vk_ui.h unit; an older file's 0 Auto: Medium)
     int fullscreen = 0;   // borderless, at the monitor's size: F11 is the same setting

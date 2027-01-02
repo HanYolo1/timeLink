@@ -166,11 +166,15 @@ This does not import shader caches, `env.txt`, launcher or builder preferences, 
 ## Exporting
 
 **Export to emulator** copies the build's save into an emulator's save folder (the same emulators as the import), or into
-any folder you pick with *Choose a folder*. The emulator's save is backed up first, as for every copy. The launcher does
+any folder you pick with *Another folder…*. The emulator's save is backed up first, as for every copy. The launcher does
 not export to Hookshot.
 
-To keep a copy of your saves yourself, copy the save folder from the table at the top of this page. Copy it while the game
-is closed.
+A folder that holds no save yet gets a `timeLink save` folder of its own; nothing else in it is touched. Exporting there
+again replaces that save, after a backup, and an import from the same folder finds it. An emulator's data folder without a
+save is refused instead: start the game in the emulator once and save, so that the save goes where the emulator reads it.
+
+To keep a copy of your saves, export them to a folder, or copy the save folder from the table at the top of this page while
+the game is closed.
 
 ## Tests
 

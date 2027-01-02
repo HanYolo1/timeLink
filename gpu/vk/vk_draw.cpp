@@ -6,6 +6,7 @@
 // and the draws themselves.
 //
 // Pipelines persist in a VkPipelineCache in the game folder's cache/ (timeLink_vk_pipelines.bin).
+#include <io.h>   // (_chsize_s: drop_cut_record)
 #include <algorithm>
 #include <filesystem>
 #include <iterator>
@@ -1541,22 +1542,67 @@ bool formats_ok(uint32_t n, const uint32_t color[8], uint32_t has_depth, uint32_
     return !has_depth || depth == VK_FORMAT_UNDEFINED ||
            (is_depth_format((VkFormat)depth) && supports(depth, VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT));
 }
-/// (timelink) a note read from timeLink_pipelines.bin: its counts in range, its booleans 0 or 1, and no host pointers (the
-/// render targets' objects of the run that wrote it mean nothing here)
-bool note_sane(PipeNote& n) {
-    if (!targets_ok(n.n, n.samples, n.topo) || n.s.nvattr < 0 || n.s.nvattr > 16 ||
-        !formats_ok(n.n, n.color_format, n.has_depth, n.depth_format))
-        return false;
-    n.s.rt = nvn_p_set_rt{};
-    for (bool* b : {&n.s.has_prog, &n.s.restart, &n.s.depth_clamp, &n.s.raster_discard, &n.s.render_enabled}) {
-        unsigned char v;
-        std::memcpy(&v, b, 1);
-        v = v != 0;
-        std::memcpy(b, &v, 1);
-    }
-    return n.s.prog.nstage <= 6;
+/// (timelink) a note read from timeLink_pipelines.bin: its counts in range
+bool note_sane(const PipeNote& n) {
+    return targets_ok(n.n, n.samples, n.topo) && n.s.nvattr >= 0 && n.s.nvattr <= 16 &&
+           formats_ok(n.n, n.color_format, n.has_depth, n.depth_format);
+}
+/// (timelink) The notes of a build that kept the whole NvnState in each (27,144 bytes a note) written over in this build's form,
+/// before anything reads them: the first call of a run does it, the others return. Nothing is prepared again for it: the
+/// translator's stamp holds vk_state.h, so notes of this build's stamp have this build's NvnState in them. Written beside the
+/// file and swapped in whole: a start that ends in it does it again at the next one
+void pipe_notes_carry_over() {
+    static std::once_flag once;
+    std::call_once(once, [] {
+        struct WholeNote {
+            uint64_t key, prog, variant;
+            uint32_t topo, n, samples, depth_format, has_depth;
+            uint32_t color_format[8];
+            NvnState s;
+        };
+        static_assert(offsetof(WholeNote, color_format) == offsetof(PipeNote, color_format));
+        const std::string path = pipe_notes_path(), fresh = path + ".new";
+        FILE* in = fopen(path.c_str(), "rb");
+        if (!in) return;
+        uint64_t head[2] = {0, 0};
+        if (fread(head, 8, 2, in) != 2 || head[0] != program_cache_stamp() || head[1] != sizeof(WholeNote)) {
+            fclose(in);
+            return;
+        }
+        const auto t0 = std::chrono::steady_clock::now();
+        FILE* out = fopen(fresh.c_str(), "wb");
+        head[1] = sizeof(PipeNote);
+        bool ok = out && fwrite(head, 8, 2, out) == 2;
+        size_t notes = 0;
+        // (as bytes, its booleans made 0 or 1 before the record is used as a state)
+        const auto old = std::make_unique<WholeNote>();
+        while (ok && fread((void*)old.get(), sizeof(WholeNote), 1, in) == 1) {
+            unsigned char clamp;
+            std::memcpy(&clamp, &old->s.depth_clamp, 1);
+            old->s.depth_clamp = clamp != 0;
+            PipeNote n{};
+            std::memcpy((void*)&n, old.get(), offsetof(PipeNote, color_format) + sizeof n.color_format);
+            n.s = old->s;
+            ok = fwrite(&n, sizeof n, 1, out) == 1;
+            notes += ok;
+        }
+        ok = ok && !ferror(in);
+        fclose(in);
+        if (out && fclose(out) != 0) ok = false;
+        std::error_code ec;
+        if (ok) std::filesystem::rename(fresh, path, ec);
+        if (!ok || ec) {
+            remove(fresh.c_str());
+            logf("vk: the pipeline notes of an earlier build could not be written in this build's smaller form: left out");
+            return;
+        }
+        logf("vk: %zu pipeline notes of an earlier build written in this build's smaller form (%llu MB to %llu MB) in %.0f ms", notes,
+             (unsigned long long)(notes * sizeof(WholeNote) >> 20), (unsigned long long)(notes * sizeof(PipeNote) >> 20),
+             std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
+    });
 }
 std::vector<std::unique_ptr<PipeNote>> pipe_notes_read() {
+    pipe_notes_carry_over();
     std::vector<std::unique_ptr<PipeNote>> notes;
     if (FILE* f = fopen(pipe_notes_path().c_str(), "rb")) {
         uint64_t head[2] = {0, 0};
@@ -1585,12 +1631,28 @@ Targets note_targets(const PipeNote& n) {
 }
 void state_record(const Program& p, const NvnState& s, const Targets& at, VkPrimitiveTopology topo, const uint8_t color_types[8]);
 uint64_t pipeline_key(const Program& p, const NvnState& s, const Targets& at, VkPrimitiveTopology topo);
+/// (timelink) Before a list of whole records is opened to append to it: the bytes past its last whole record go. A game that ended
+/// while it wrote one left it cut short, and every record added after it was then read from the wrong place, for good.
+/// head: the file's bytes before its first record
+void drop_cut_record(const std::string& path, int64_t head, int64_t record) {
+    FILE* f = fopen(path.c_str(), "r+b");
+    if (!f) return;
+    const int64_t size = _fseeki64(f, 0, SEEK_END) == 0 ? (int64_t)_ftelli64(f) : 0;
+    const int64_t over = size > head ? (size - head) % record : 0;
+    if (over) {
+        const bool cut = _chsize_s(_fileno(f), size - over) == 0;
+        logf("vk: %s ended in a record cut short (%lld bytes): %s", path.c_str(), (long long)over,
+             cut ? "dropped" : "it could not be dropped");
+    }
+    fclose(f);
+}
 /// (note_mu held) the notes file opened for this run's new pipelines, the keys it holds noted. known: its notes as pipe_notes_read
 /// has just read them (precompile_run, before play; a note it left out as not sane is written again when its pipeline is met,
 /// and the next read takes that one). Without them the records are read here in order. The first new pipeline in play opened
 /// the file and read its keys back with a seek and an 8-byte read each: 142 ms for 1150 notes on the thread replaying
 void notes_open_locked(const std::vector<std::unique_ptr<PipeNote>>* known) {
     static const uint64_t stamp = program_cache_stamp();
+    pipe_notes_carry_over();
     const std::string path = pipe_notes_path();
     uint64_t head[2] = {0, 0};
     if (FILE* f = fopen(path.c_str(), "rb")) {
@@ -1608,6 +1670,7 @@ void notes_open_locked(const std::vector<std::unique_ptr<PipeNote>>* known) {
             fclose(f);
         }
     }
+    if (same) drop_cut_record(path, 16, (int64_t)sizeof(PipeNote));
     note_file = fopen(path.c_str(), same ? "ab" : "wb");
     if (note_file && !same) {
         const uint64_t h[2] = {stamp, sizeof(PipeNote)};
@@ -1664,6 +1727,7 @@ void compute_note(uint64_t key) {
     if (!compute_note_file) {
         computes_noted = computes_read();
         const bool append = !computes_noted.empty();   // (none read: a new file, or one that is not a list)
+        if (append) drop_cut_record(computes_path(), 8, 8);
         compute_note_file = fopen(computes_path().c_str(), append ? "ab" : "wb");
         if (compute_note_file && !append) fwrite(kComputesMagic, 1, 8, compute_note_file);
     }
@@ -1697,6 +1761,7 @@ void compute_variant_note(uint64_t key, uint64_t variant) {
     if (!compute_variant_file) {
         const auto had = compute_variants_read();
         for (const auto& [k, v] : had) compute_variants_noted.insert(mix(k, v));
+        if (!had.empty()) drop_cut_record(compute_variants_path(), 8, 16);
         compute_variant_file = fopen(compute_variants_path().c_str(), had.empty() ? "wb" : "ab");
         if (compute_variant_file && had.empty()) fwrite(kComputeVariantsMagic, 1, 8, compute_variant_file);
     }
@@ -1939,6 +2004,7 @@ void state_open_locked() {
             if (rename(path.c_str(), old.c_str()) == 0) logf("vk: state list: the version 1 list kept as %s", old.c_str());
         }
     }
+    if (keep) drop_cut_record(path, 12, (int64_t)sizeof(StateRec2));
     state_file = fopen(path.c_str(), keep ? "ab" : "wb");
     if (state_file && !keep) {
         const uint32_t size = sizeof(StateRec2);
@@ -9746,6 +9812,40 @@ void precompile_run(void (*progress)(size_t done, size_t total)) {
 // (timelink) The pipelines the notes predict for the programs no note names (vk_predict.cpp), after a prepare that prepared: each built
 // once for the driver's own cache and let go. Not into ours (timeLink_vk_pipelines.bin, read whole at every start: ~40000 more pipelines made
 // it 1.7 GB), nor kept: each program is borrowed from timeLink_programs.bin for its pipelines and let go
+/// A version 2 state list's pipelines added to keys, each once: by what pipeline_key bakes in, as far as the list says it (many records
+/// differ only in state this device sets at the draw, and name one pipeline). What a program does not read of the vertex layout is not
+/// known here, so the count is a little high: 26,837 where a preparation built 24,726, of 42,793 records. Returns the compute programs
+/// it names, which are no pipelines to note
+size_t state_list_count(const std::string& path, std::unordered_set<uint64_t>& keys) {
+    size_t computes = 0;
+    FILE* f = fopen(path.c_str(), "rb");
+    if (!f) return 0;
+    char magic[8];
+    uint32_t size = 0;
+    if (fread(magic, 8, 1, f) == 1 && fread(&size, 4, 1, f) == 1 && !memcmp(magic, kStateMagic2, 8) && size == sizeof(StateRec2)) {
+        std::vector<StateRec2> some(256);
+        for (size_t n; (n = fread(some.data(), sizeof(StateRec2), some.size(), f)) > 0;)
+            for (size_t i = 0; i < n; i++) {
+                StateRec2 r = some[i];
+                if (r.kind) {
+                    computes += r.kind == StateRec2::kCompute;
+                    continue;
+                }
+                r.topo = (uint32_t)topology_class((VkPrimitiveTopology)r.topo);
+                std::memset(r.stride, 0, sizeof r.stride);   // (dynamic state always)
+                // (variant is the answers' hash: which program it is, however it was asked)
+                r.nanswers = r.nquestions = 0, std::memset(r.answers, 0, sizeof r.answers), std::memset(r.questions, 0, sizeof r.questions);
+                if (r.mesh) std::memset(r.vattr, 0, sizeof r.vattr), std::memset(r.divisor, 0, sizeof r.divisor), r.nvattr = 0;
+                if (dev.eds3_blend) std::memset(r.blend, 0, sizeof r.blend), r.blend_en = r.chmask = 0;
+                if (dev.eds3_polygon) r.poly_mode = 0;
+                if (dev.eds3_clamp) r.depth_clamp = 0;
+                if (dev.eds3_a2c) r.a2c = 0;
+                keys.insert(state_hash(r));
+            }
+    }
+    fclose(f);
+    return computes;
+}
 /// (timelink) The preparation's three parts as the files on disk count them before it runs: PrepareBar's guesses, so that the bar
 /// has every part in its total from the start. The seed's programs (its header); the pipelines the notes will predict, about one and
 /// a half a seed program (56,588 for 38,809 programs with the shipped list of 25,251 states); the pipelines the notes and state
@@ -9769,11 +9869,26 @@ void prepare_guess(size_t out[3]) {
         // at one the bar ran ahead through the programs and then slowed for minutes. The count replaces the guess once decided)
         out[0] = programs, out[1] = programs + programs / 2;
     }
-    const int64_t notes = size_of(pipe_notes_path()), computes = size_of(computes_path());
-    const int64_t lists = std::max<int64_t>(0, size_of(state_list_path("timeLink_pipeline_states_shipped.bin")) - 12) +
-                          std::max<int64_t>(0, size_of(state_list_path("timeLink_pipeline_states.bin")) - 12);
-    out[2] = (size_t)(std::max<int64_t>(0, notes - 16) / (int64_t)sizeof(PipeNote) + lists / (int64_t)sizeof(StateRec) +
-                      std::max<int64_t>(0, computes - 8) / 8);
+    pipe_notes_carry_over();   // (counted by their size)
+    // (this build's notes alone: another's are dropped, notes_open_locked. Those of an earlier preparation hold the lists' pipelines
+    // already, each once, so the lists are not added to them)
+    size_t notes = 0;
+    if (FILE* f = fopen(pipe_notes_path().c_str(), "rb")) {
+        uint64_t head[2] = {0, 0};
+        if (fread(head, 8, 2, f) == 2 && head[0] == program_cache_stamp() && head[1] == sizeof(PipeNote))
+            notes = (size_t)(std::max<int64_t>(0, size_of(pipe_notes_path()) - 16) / (int64_t)sizeof(PipeNote));
+        fclose(f);
+    }
+    std::unordered_set<uint64_t> listed;
+    size_t shipped_computes = 0;
+    if (!env_on("RX_VK_NO_STATE_LIST")) {
+        shipped_computes = state_list_count(state_list_path("timeLink_pipeline_states_shipped.bin"), listed);
+        state_list_count(state_list_path("timeLink_pipeline_states.bin"), listed);
+    }
+    out[2] = std::max(notes, listed.size());
+    // (loads at create, the default: the noted pipelines alone, precompile_warm. Else the compute programs too)
+    if (!programs_load_at_create())
+        out[2] += std::max(shipped_computes, (size_t)(std::max<int64_t>(0, size_of(computes_path()) - 8) / 8));
 }
 
 void note_color_types(const PipeNote& n, uint8_t types[8]) {
@@ -10765,29 +10880,20 @@ bool precompile_covers_notes() {
 }
 std::string pipe_notes_file() { return pipe_notes_path(); }
 std::vector<NoteRef> pipe_notes_refs() {
+    pipe_notes_carry_over();
     std::vector<NoteRef> refs;
     FILE* f = fopen(pipe_notes_path().c_str(), "rb");
     if (!f) return refs;
     uint64_t head[2] = {0, 0};
     if (fread(head, 8, 2, f) == 2 && head[0] == program_cache_stamp() && head[1] == sizeof(PipeNote)) {
-        // (what a reference needs lies in two places of a note: its first words, and the vertex formats inside its state)
-        constexpr size_t kFront = offsetof(PipeNote, s);
-        constexpr size_t kVattr = offsetof(PipeNote, s) + offsetof(NvnState, vattr);
-        static_assert(kFront >= 24 + 5 * 4 + 8 * 4, "a note's first words: its keys, targets and formats");
         std::unordered_set<uint64_t> seen;
-        uint8_t front[kFront];
-        PipeNote probe{};   // (only its targets are filled in, for note_color_types)
-        for (int64_t at = 16;; at += (int64_t)sizeof(PipeNote)) {
+        PipeNote n{};
+        for (int64_t at = 16; fread((void*)&n, sizeof n, 1, f) == 1; at += (int64_t)sizeof n) {
+            if (!note_sane(n)) continue;
             NoteRef r;
-            if (_fseeki64(f, at, SEEK_SET) || fread(front, 1, kFront, f) != kFront) break;
-            if (_fseeki64(f, at + (int64_t)kVattr, SEEK_SET) || fread(r.vattr, 4, 16, f) != 16) break;
-            if (_fseeki64(f, at + (int64_t)sizeof(PipeNote) - 1, SEEK_SET) || fgetc(f) == EOF) break;   // (a whole record)
-            std::memcpy((void*)&probe, front, kFront);
-            if (!targets_ok(probe.n, probe.samples, probe.topo) ||
-                !formats_ok(probe.n, probe.color_format, probe.has_depth, probe.depth_format))
-                continue;
-            r.key = probe.key, r.prog = probe.prog, r.variant = probe.variant, r.at = at;
-            note_color_types(probe, r.color_types);
+            r.key = n.key, r.prog = n.prog, r.variant = n.variant, r.at = at;
+            std::memcpy(r.vattr, n.s.vattr, sizeof r.vattr);
+            note_color_types(n, r.color_types);
             if (seen.insert(r.key).second) refs.push_back(r);
         }
     }

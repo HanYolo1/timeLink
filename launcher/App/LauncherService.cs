@@ -183,6 +183,52 @@ public sealed class LauncherService
         using var _ = Process.Start(new ProcessStartInfo(current) { UseShellExecute = false });
     }
 
+    /// Whether this launcher can move itself (Settings, HomeMove): the portable one on Windows, its data beside it
+    public bool CanMove => Platform == Platform.Windows && Home.Portable && Program.Layout.File != null;
+
+    /// This portable launcher moved to plan's folder with everything it keeps, then started there: this one should close. Until
+    /// the new one has started, a failure puts everything back and throws, with a reason a player can read. This launcher keeps
+    /// its hold on the home to the end, so no other starts on it meanwhile. progress: a copy to another drive (0..1), which cancel
+    /// stops; step: what it does now
+    public async Task MoveAsync(HomeMove.Plan plan, Action<double> progress, Action<string> step, CancellationToken cancel)
+    {
+        var watched = false;
+        try
+        {
+            step(Tr.T("Checking that the new launcher starts…"));
+            HomeMove.PlaceProgram(plan);
+            if (!await SelfUpdate.SelfCheckAsync(plan.NewProgram, OwnTag, TimeSpan.FromSeconds(60)).ConfigureAwait(false))
+                throw new MoveRefused(Tr.T("The launcher does not start from the new folder."));
+            SaveSettings();
+            App.WatchHome(false);
+            watched = true;
+            HomeMove.MoveData(plan, () => Saves.Running(Platform).Contains(Saves.timeLink.Display), progress, cancel);
+            step(Tr.T("Starting the new launcher…"));
+            WindowsInstall.Start(plan.NewProgram, Array.Empty<string>());
+        }
+        catch (Exception e)
+        {
+            try { HomeMove.Undo(plan); }
+            catch (Exception u) when (u is IOException or UnauthorizedAccessException) { throw new IOException(e.Message + "\n" + u.Message, e); }
+            finally
+            {
+                if (watched)
+                    try { App.WatchHome(true); }
+                    catch (Exception w) when (w is IOException or ArgumentException) { }
+            }
+            throw;
+        }
+        // (it runs from its new place: what is left over here stops nothing)
+        try { HomeMove.Finish(plan); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        try
+        {
+            WindowsShortcuts.Retarget(plan.Program, plan.NewProgram);
+            WindowsInstall.DeleteAfterExit(plan.Program, folderToo: false);
+        }
+        catch (Exception e) when (e is IOException or System.ComponentModel.Win32Exception or InvalidOperationException) { }
+    }
+
     public string? UpdateFor(BuildEntry b) => UpdatePolicy.UpdateTo(b, newest);
 
     public string? NewestOf(string channel) => newest.TryGetValue(channel, out var v) ? v : null;
@@ -212,7 +258,7 @@ public sealed class LauncherService
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or NotSupportedException) { }
         }
         if (CarrySettings(folder) is { } carried) said = said == null ? carried : said + " " + carried;
-        using var _ = Process.Start(GamePlay.StartInfo(folder, Platform, user: user));
+        using var _ = Process.Start(GamePlay.StartInfo(folder, Platform, user: user, switches: GamePlay.Switches(Settings, Gpus, Platform)));
         return said;
     }
 

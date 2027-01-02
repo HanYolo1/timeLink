@@ -41,6 +41,7 @@
 #include "vk_menu_keys.h"   // (which gamepad buttons confirm and go back: those A and B are bound to)         // (how it looks: Dear ImGui, vk_imgui.h)
 #include "vk_dlss.h"
 #include "vk_framegen.h"   // (Frame generation by: who makes the frames now, framegen_maker)
+#include "vk_screenshot.h"   // (the Screenshot key and the Take a screenshot row)
 #include "vk_bug_report.h"   // (the Gameplay tab's Bug report: what it writes, and how)
 #include "../../host/hos_wide_size.h"   // (the widescreen picture's size, as host/hos_main.c works it out)
 #include "vk_fsr3.h"      // (the Upscaler row: whether AMD FSR 3.1 runs on this GPU)
@@ -146,6 +147,13 @@ const char* tx_menu_shortcut(int v) {
 const char* tx_compact_menu_key(int v) {
     static const char* const names[] = {"Right Shift", "Right Ctrl"};
     return names[std::clamp(v, 0, 1)];
+}
+// (F1 opens this menu, F11 is fullscreen, and F10 is Windows' own menu key)
+constexpr int shot_keys[] = {0, VK_F12, VK_F9, VK_F8, VK_F7, VK_F6, VK_F5, VK_F4, VK_F3, VK_F2};
+constexpr int kShotKeys = sizeof shot_keys / sizeof shot_keys[0];
+const char* tx_screenshot_key(int v) {
+    static const char* const names[kShotKeys] = {"Off", "F12", "F9", "F8", "F7", "F6", "F5", "F4", "F3", "F2"};
+    return names[std::clamp(v, 0, kShotKeys - 1)];
 }
 const char* tx_hdr(int v) { return v == 1 ? "Expanded" : v == 2 ? "Native (the game's)" : "Off"; }
 const char* tx_tonemap(int v) { return v == 1 ? "PsychoV35" : "Vanilla"; }
@@ -1547,6 +1555,9 @@ Row rows[] = {
      "Which key switches between the full menu and the compact bar (or opens directly to the compact bar when held "
      "with the menu shortcut).",
      nullptr, false, true},
+    {TAB_CONTROLS, "Screenshot key", &opts.screenshot_key, 0, kShotKeys - 1, 1, tx_screenshot_key,
+     "Which key saves a picture of the game, as Take a screenshot on the Gameplay tab does. Another program can use the same "
+     "key: Steam takes its own with F12.", nullptr, false, true},
     // Debug: the tools' switch, the tools themselves below it while they are on (cheat: menu_tick does what they do), then the
     // developer's rows
     {TAB_DEBUG, "Debug tools", &opts.debug_tools, 0, 1, 1, tx_onoff,
@@ -1611,13 +1622,18 @@ Row rows[] = {
      "For integrated graphics with 4 CPU threads or fewer (an i3 laptop's UHD Graphics): Render resolution 33% with the game's own "
      "upscaler, the plain window scale without sharpening, the handheld profile, the smallest memory budgets, Intel's shaders "
      "one at a time and quick compute builds. The handheld profile applies after a restart."},
+    // (timelink) the player's screenshots (vk_screenshot.h)
+    {TAB_GAMEPLAY, "Take a screenshot", nullptr, 0, 0, 0, nullptr,
+     "Saves a picture of the game, without this menu, in the folder timeLink in your Pictures. With HDR on it saves two: one "
+     "for any program, and an HDR one (its name ends in HDR) for programs that show HDR PNG files, such as Chrome and Edge. "
+     "The Screenshot key on the Controls tab does the same while you play."},
     // (timelink) the Gameplay tab's Bug report (vk_bug_report.h): A or Enter writes the report's folder; the help says what is in it
     {TAB_GAMEPLAY, "Bug report", nullptr, 0, 0, 0, nullptr,
      "Saves what an issue needs in a new folder, bug-reports in the game folder: report.txt with the issue form's answers (this "
      "version, where you are, your graphics card and driver, CPU, RAM and system, the options and switches you changed), the logs "
      "of this run and the last one, and a picture of the game. Your user name and home folder are taken out of them. No saves "
      "or game files go in, and nothing is sent."},
-    // (Restart and Quit stay the table's last two: kRestartRow and kQuitRow count back from its end; Bug report is before them)
+    // (Restart and Quit stay the table's last two: kRestartRow and kQuitRow count back from its end; Bug report is before them, and Take a screenshot before it)
     {TAB_GAMEPLAY, "Restart", nullptr, 0, 0, 0, nullptr,
      "Starts the game again. Save your progress first. Press Enter or A twice to restart. Esc or B "
      "cancels."},
@@ -1627,6 +1643,7 @@ Row rows[] = {
 constexpr int kQuitRow = sizeof rows / sizeof rows[0] - 1;
 constexpr int kRestartRow = kQuitRow - 1;
 constexpr int kBugReportRow = kRestartRow - 1;
+constexpr int kScreenshotRow = kBugReportRow - 1;
 const Row* pending = nullptr;   // (Restart or Quit: shows Confirm until its second press)
 bool cheats_env = false;   // (HOS_OOT_CHEATS=1: on whatever the Debug tab says)
 /// The debug tools: the Debug tab's row, or HOS_OOT_CHEATS=1
@@ -2418,6 +2435,41 @@ std::string share_downloads(std::string* words) {
 #endif
     *words = "the game folder";
     return game_folder();
+}
+/// Where the player's screenshots go: a folder timeLink in Pictures (made here), which an update of the game leaves alone; with no
+/// Pictures, a folder screenshots in the game folder. "" when it cannot be made. On the screenshot's own thread: the system's
+/// answer can take a while when the folder is in a cloud
+std::string screenshots_folder() {
+    std::string base;
+#ifdef _WIN32
+    using KnownFolderFn = HRESULT(WINAPI*)(const GUID&, DWORD, HANDLE, wchar_t**);
+    using FreeFn = void(WINAPI*)(void*);
+    static const auto known = (KnownFolderFn)(void*)share_proc(L"shell32.dll", "SHGetKnownFolderPath");
+    static const auto free_mem = (FreeFn)(void*)share_proc(L"ole32.dll", "CoTaskMemFree");
+    static const GUID pictures = {0x33E28130, 0x4E1E, 0x4676, {0x83, 0x5A, 0x98, 0x39, 0x5C, 0x3B, 0xC3, 0xBB}};   // (FOLDERID_Pictures)
+    wchar_t* w = nullptr;
+    if (known && SUCCEEDED(known(pictures, 0, nullptr, &w)) && w) {
+        char b[MAX_PATH * 4];
+        if (WideCharToMultiByte(CP_UTF8, 0, w, -1, b, sizeof b, nullptr, nullptr) > 0) base = b;
+    }
+    if (w && free_mem) free_mem(w);
+#else
+    if (const char* home = getenv("HOME"); home && *home) {
+        const char* conf = getenv("XDG_CONFIG_HOME");
+        const std::string path = (conf && *conf ? std::string(conf) : std::string(home) + "/.config") + "/user-dirs.dirs";
+        std::string text;
+        if (FILE* f = fopen(path.c_str(), "r")) {
+            char b[4096];
+            text.assign(b, fread(b, 1, sizeof b, f));
+            fclose(f);
+        }
+        base = ps::xdg_user_dir(text, home, "XDG_PICTURES_DIR");
+        if (base.empty() || !is_dir(base)) base = std::string(home) + "/Pictures";
+    }
+#endif
+    const std::string dir = !base.empty() && is_dir(base) ? base + "/timeLink" : game_folder() + "screenshots";
+    CreateDirectoryA(dir.c_str(), nullptr);
+    return is_dir(dir) ? dir : "";
 }
 #ifndef _WIN32
 /// A program of the desktop's (xdg-open, wl-copy, ...), not waited for: false when it cannot start. input: its standard input
@@ -3530,6 +3582,45 @@ const char* bug_report_hint() {
     return text.c_str();
 }
 
+/// Take a screenshot's value cell, as the Bug report's
+const char* screenshot_cell() {
+    switch (screenshot_note().state) {
+    case ScreenshotState::None: return "Press to save";
+    case ScreenshotState::Saving: return "Saving...";
+    case ScreenshotState::Saved: return "Saved";
+    default: return "Not saved";
+    }
+}
+/// What the note on screen says of the last screenshot, and under it the file's name or why there is none
+const char* screenshot_text(const ScreenshotNote& n, const char** under) {
+    *under = "";
+    switch (n.state) {
+    case ScreenshotState::None: return "";
+    case ScreenshotState::Saving: return "Saving the screenshot...";
+    case ScreenshotState::Saved: *under = n.file.c_str(); return "Screenshot saved";
+    case ScreenshotState::NoFolder: *under = "Its folder could not be made."; break;
+    case ScreenshotState::NoMemory: *under = "There is not enough free memory."; break;
+    case ScreenshotState::NoFrame: *under = "The game showed no picture to take."; break;
+    case ScreenshotState::NotWritten: *under = "The file could not be written. Is the disk full?"; break;
+    case ScreenshotState::Busy: *under = "The last ones are still being saved."; break;
+    }
+    return "Screenshot not saved";
+}
+/// The note, for a few seconds after a screenshot, at the top in the middle (under the menu's tabs). Never in a screenshot: those
+/// are copied before the overlays are drawn (vk_replay.cpp present_image)
+void draw_screenshot_note(ui::Ctx& c, bool under_banner) {
+    const ScreenshotNote n = screenshot_note();
+    const char* under;
+    const char* const title = screenshot_text(n, &under);
+    const float s = c.s, px = 18 * s, small = 14 * s;
+    const float w = std::max(ui::size_of(c.f.strong, px, title).x, ui::size_of(c.f.body, small, under).x) + 36 * s;
+    const float h = (*under ? 58 : 38) * s, x = (c.w - w) * 0.5f, y = (under_banner ? banner_h(c) : c.safe) + 10 * s;
+    c.d->AddRectFilled(ImVec2(x, y), ImVec2(x + w, y + h), ui::kBox, 4 * s);
+    c.d->AddRect(ImVec2(x, y), ImVec2(x + w, y + h), ui::kBoxEdge, 4 * s, std::max(1.0f, s));
+    ui::text_mid_centre(c, c.f.strong, px, c.w * 0.5f, y + 19 * s, ui::kInkBright, title);
+    if (*under) ui::text_mid_centre(c, c.f.body, small, c.w * 0.5f, y + 41 * s, ui::kSoft, under);
+}
+
 const char* const tab_titles[TAB_COUNT] = {"Graphics", "Audio", "Gameplay", "Controls", "Debug"};
 inline const char* tab_title(int t) { return t >= 0 && t < TAB_COUNT ? tab_titles[t] : "Settings"; }
 inline bool cheat_is_toggle(int c) { return c == 0 || c == 1 || c == 7; }
@@ -3551,6 +3642,7 @@ void row_value_cell(ui::Ctx& c, const Row& r, ImVec2 va, ImVec2 vb, bool selecte
     } else if (!r.value) {
         if (pending == &r) choice_cell(c, va, vb, "Press again to confirm", selected, false, false);
         else if (is_share_row(r)) choice_cell(c, va, vb, share_value.empty() ? "Save" : share_value, selected, false, false);   // (an action, not a page)
+        else if (&r == &rows[kScreenshotRow]) choice_cell(c, va, vb, screenshot_cell(), selected, false, false);
         else if (&r == &rows[kBugReportRow]) choice_cell(c, va, vb, bug_report_cell(), selected, false, false);   // (how the last report went)
         else {
             choice_cell(c, va, vb, "", selected, false, false);
@@ -3657,7 +3749,7 @@ void draw_options(ui::Ctx& c) {
             if (const char* says = cheat_confirm(selr.cheat)) prompt_list[prompts_n++] = {ui::kConfirm, says};
             prompt_list[prompts_n++] = {ui::kCompact, "Compact", compact_key_name};
         } else {
-            prompt_list[prompts_n++] = {ui::kConfirm, confirms ? (pending == &selr ? "Confirm" : selr.name) : &selr == &rows[kBugReportRow] || is_share_row(selr) ? "Save" : "Open"};
+            prompt_list[prompts_n++] = {ui::kConfirm, confirms ? (pending == &selr ? "Confirm" : selr.name) : &selr == &rows[kScreenshotRow] || &selr == &rows[kBugReportRow] || is_share_row(selr) ? "Save" : "Open"};
         }
         if (cur_tab == TAB_MOTION) prompt_list[prompts_n++] = {ui::kBack, "Back"};   // (Esc: to Controls)
         else {
@@ -3770,7 +3862,7 @@ void draw_tune_bar(ui::Ctx& c) {
     if (r.cheat >= 0 && cheat_confirm(r.cheat)) {
         tune_prompts[1] = {ui::kConfirm, cheat_confirm(r.cheat)};
     } else if (!r.value && r.cheat < 0) {
-        tune_prompts[1] = {ui::kConfirm, confirms ? (pending == &r ? "Confirm" : r.name) : &r == &rows[kBugReportRow] || is_share_row(r) ? "Save" : "Open"};
+        tune_prompts[1] = {ui::kConfirm, confirms ? (pending == &r ? "Confirm" : r.name) : &r == &rows[kScreenshotRow] || &r == &rows[kBugReportRow] || is_share_row(r) ? "Save" : "Open"};
     }
     const float pw = ui::prompts(c, ImVec2(0, 0), tune_prompts, 4, false);
     const float px0 = bx0 + (bw - pw) * 0.5f;
@@ -5321,6 +5413,21 @@ void outputs_follow_screen() {
          dm::ratio_name({sw, sh}).c_str(), added);
 }
 
+/// (menu_tick) The Screenshot key went down. Every key the row offers is read, so that an old press of one does not count when the
+/// row comes to it; with Alt or Ctrl it is another program's (Alt+F12, Alt+F4)
+bool screenshot_pressed(bool mine) {
+    static bool held[kShotKeys];
+    bool pressed = false;
+    for (int i = 1; i < kShotKeys; i++) {
+        const bool down = mine && (GetAsyncKeyState(shot_keys[i]) & 0x8000) != 0;
+        const bool queued = host && host->take_key_press && host->take_key_press(shot_keys[i]);
+        const bool now = host && host->take_key_press ? mine && queued : down && !held[i];
+        held[i] = down;
+        if (now && i == opts.screenshot_key) pressed = true;
+    }
+    return pressed && !((GetAsyncKeyState(VK_MENU) | GetAsyncKeyState(VK_CONTROL)) & 0x8000);
+}
+
 void menu_tick() {
     std::lock_guard lk(menu_mu);   // (the control bridge's settings: menu_setting_set)
     share_finish();   // (Save my pipeline list's worker, done)
@@ -5348,6 +5455,7 @@ void menu_tick() {
         held[i] = down;
         if (press[i]) pad_last = false;   // (the keys: their names in the prompts)
     }
+    if (screenshot_pressed(mine) && listening != 2) screenshot_take(screenshots_folder);   // (not while a binding waits for its key)
     // (timelink) the gamepads, by position: Home, or Select and Start together, as Insert; the D-pad as the arrows; the
     // buttons the Switch's A and B are bound to as Enter and Esc, as in the game (vk_menu_keys.h; with the Nintendo layout A
     // is the right face button), not while a binding waits for its button
@@ -5807,6 +5915,7 @@ void menu_tick() {
         else if (press[7] && is_motion_row(r)) cur_tab = TAB_MOTION, tab_selected[TAB_MOTION] = 0, press[7] = false, changed = true;
         else if (press[7] && is_share_row(r)) share_pipeline_list(), press[7] = false, changed = true;
         else if (press[7] && is_laptop_row(r)) weak_laptop_apply(), press[7] = false, changed = true;
+        else if (press[7] && &r == &rows[kScreenshotRow]) screenshot_take(screenshots_folder), press[7] = false, changed = true;
         else if (press[7] && &r == &rows[kBugReportRow]) bug_report_save(), press[7] = false, changed = true;
         else if (const FieldRow* f = press[7] ? field_row(r) : nullptr) edit_start(*f->field, f->apply), changed = true;   // (timelink)
         else if (press[7] && !r.value && can_bind()) page = 1, csel = 0, ccol = menu_hit::kCtlPrimary, changed = true;
@@ -5865,7 +5974,8 @@ void menu_record(VkCommandBuffer cmd, uint32_t index, uint32_t w, uint32_t h) {
     const bool start = startup_on.load(std::memory_order_acquire);
     const bool fps = opts.show_fps && !start;   // (no game frames yet: not "0 FPS" over the start-up screen)
     const bool open = open_now.load(std::memory_order_relaxed);
-    if (!start && !fps && !open) {   // (nothing shows: no ImGui frame, no render pass)
+    const bool shot_note = screenshot_note_shown();
+    if (!start && !fps && !open && !shot_note) {   // (nothing shows: no ImGui frame, no render pass)
         // (but a new window size or Menu size since the last bake: one frame with nothing drawn that bakes the menu's glyphs
         // and measures its page for the new size, so the next open has no hitch whatever was resized while nothing showed)
         if (prebake_needed(w, h) && ui::begin(w, h)) {
@@ -5890,6 +6000,7 @@ void menu_record(VkCommandBuffer cmd, uint32_t index, uint32_t w, uint32_t h) {
     if (start) draw_startup(c);   // (under the menu)
     if (open) draw_menu(c);
     if (fps) draw_fps(c, open);
+    if (shot_note) draw_screenshot_note(c, open && !tune_mode);
     ::mkwvk::rec::boundary(::mkwvk::rec::B_DIRECT);   // (Dear ImGui records into cmd directly, its backend through its own pointers: what this thread recorded through vk_work.h reaches cmd first)
     ui::record(cmd, index, w, h);
 }

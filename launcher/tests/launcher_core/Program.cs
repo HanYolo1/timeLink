@@ -80,6 +80,7 @@ static partial class Program
         IconChecks(Path.GetFullPath(Path.Combine(fixtures, "..", "..")));
         ProblemChecks();
         TranslationChecks();
+        MoveChecks();
         checks += SavesChecks.Count;
         Console.WriteLine($"launcher core: {checks} checks passed");
         return 0;
@@ -809,13 +810,20 @@ static partial class Program
         new LauncherSettings { ShowNightlies = true }.Save(path);
         Require(LauncherSettings.Load(path).ShowNightlies, "The notice of a nightly round trips.");
 
-        // (the shortcuts: the game with no window until the player picks)
-        Require(new LauncherSettings().ShortcutsOpenLauncher == null, "The shortcuts start unpicked.");
+        // (the shortcuts: the game with no window until the player picks; the textures' reserve: the player's pick, else on with AMD)
+        var fresh = new LauncherSettings();
+        Require(fresh.ShortcutsOpenLauncher == null && fresh.KeepTextureReserve == null, "The shortcuts and the textures' reserve start unpicked.");
         File.WriteAllText(path, """{"format":2,"checkUpdates":true}""");
-        Require(LauncherSettings.Load(path).ShortcutsOpenLauncher == null, "A settings.json from before the choice reads as not picked.");
-        new LauncherSettings { ShortcutsOpenLauncher = true }.Save(path);
-        Require(File.ReadAllText(path).Contains("\"shortcutsOpenLauncher\": true") && LauncherSettings.Load(path).ShortcutsOpenLauncher == true,
-                "The shortcuts' choice round trips.");
+        Require(LauncherSettings.Load(path) is { ShortcutsOpenLauncher: null, KeepTextureReserve: null },
+                "A settings.json from before the two choices reads as neither picked.");
+        new LauncherSettings { ShortcutsOpenLauncher = true, KeepTextureReserve = false }.Save(path);
+        Require(File.ReadAllText(path).Contains("\"shortcutsOpenLauncher\": true") && File.ReadAllText(path).Contains("\"keepTextureReserve\": false")
+                && LauncherSettings.Load(path) is { ShortcutsOpenLauncher: true, KeepTextureReserve: false }, "The two choices round trip.");
+        string[] amd = { SystemInfo.Amd }, nvidia = { SystemInfo.Nvidia }, both = { SystemInfo.Nvidia, SystemInfo.Amd };
+        Require(fresh.KeepTextureReserveFor(amd) && fresh.KeepTextureReserveFor(both) && !fresh.KeepTextureReserveFor(nvidia)
+                && !fresh.KeepTextureReserveFor(Array.Empty<string>()), "Unpicked, the textures' reserve is kept with an AMD GPU only.");
+        Require(!new LauncherSettings { KeepTextureReserve = false }.KeepTextureReserveFor(amd)
+                && new LauncherSettings { KeepTextureReserve = true }.KeepTextureReserveFor(nvidia), "A pick comes before the GPU.");
     }
 
     // ---- make_game.py's lines and the overall bar ----
@@ -995,6 +1003,20 @@ static partial class Program
                 && GamePlay.StartInfo("/g", Platform.Windows, env).ArgumentList.Count == 0
                 && GamePlay.StartInfo("/g", Platform.Linux, env).ArgumentList.Count == 0,
                 "Play gives the game the user folder it is given (--user), on Linux too; none, no argument.");
+        // (the launcher's switches: RX_VK_KEEP_TEXTURE_RESERVE=1 for a reserve kept on Windows; the player's own value stays)
+        var keep = new LauncherSettings { KeepTextureReserve = true };
+        Require(GamePlay.Switches(keep, Array.Empty<string>(), Platform.Windows) is { Count: 1 } kept && kept["RX_VK_KEEP_TEXTURE_RESERVE"] == "1"
+                && GamePlay.Switches(keep, Array.Empty<string>(), Platform.Linux).Count == 0
+                && GamePlay.Switches(new LauncherSettings(), new[] { SystemInfo.Amd }, Platform.Windows).ContainsKey("RX_VK_KEEP_TEXTURE_RESERVE")
+                && GamePlay.Switches(new LauncherSettings(), new[] { SystemInfo.Nvidia }, Platform.Windows).Count == 0,
+                "The textures' reserve: kept on Windows when picked, or unpicked with AMD; never on Linux.");
+        var switches = GamePlay.Switches(keep, Array.Empty<string>(), Platform.Windows);
+        Require(GamePlay.StartInfo("/g", Platform.Windows, env, switches: switches).Environment["RX_VK_KEEP_TEXTURE_RESERVE"] == "1"
+                && !GamePlay.StartInfo("/g", Platform.Windows, env).Environment.ContainsKey("RX_VK_KEEP_TEXTURE_RESERVE"),
+                "Play gives the game the launcher's switches.");
+        var own = new Dictionary<string, string>(env) { ["rx_vk_keep_texture_reserve"] = "0" };
+        Require(GamePlay.Environment(Platform.Windows, own, switches)["RX_VK_KEEP_TEXTURE_RESERVE"] == "0",
+                "A switch the player set in the launcher's environment stays theirs (Windows' names ignore case).");
         // (a settings.json of before, with moveSaves: still read)
         var old = Path.Combine(Folder("settings-old"), "settings.json");
         File.WriteAllText(old, "{\"format\":2,\"moveSaves\":false,\"language\":\"fr\"}");

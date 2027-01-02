@@ -108,6 +108,19 @@ deleted, even when they are inside it.
 file; a portable one takes `timeLinkLauncher.exe` out of the release's portable zip and updates itself in place, beside its
 `portable` file. Either way the file keeps the name it was installed or started as.
 
+**Moving a portable launcher** (Windows): *Settings > Move to another folder…* moves the program, its `portable` file and
+`timeLinkLauncher-data` with the builds and saves in it, then opens the launcher from there. A folder with files in it gets a
+`timeLink` folder of its own. On the same drive the data is renamed, which is quick. To another drive it is copied and
+compared, and the original stays as `timeLinkLauncher-data (old copy)` until you delete it. If anything goes wrong before the
+new launcher has started, everything is put back. The *timeLink* shortcuts on the desktop and in the Start menu follow;
+taskbar pins, streaming apps and folders you chose outside the data folder don't. You can also move the three by hand, or plug
+a USB stick in under another drive letter: the launcher notes where its data was (`home-path.txt`) and corrects its list of
+builds at the next start.
+
+<p align="center">
+  <img src="docs/images/move.png" alt="Move timeLink here? The new folder, what goes along and what doesn't, with Cancel and Move" width="720">
+</p>
+
 **Linux and the Steam Deck.** The AppImage needs no installing. *Settings > Applications menu > Add to applications menu*
 writes `~/.local/share/applications/timeLink-launcher.desktop` and its icon, starting the AppImage where it is now; add it
 again after moving the AppImage, or *Remove* it. **Portable on Linux** is the AppImage convention: make a folder named after
@@ -322,10 +335,15 @@ Calls made here, most of them the design mockup's; each can be changed:
   but not yet through `play-diagnostics.sh` or its own systemd scope as the 2.x Linux Builder does.
 - **Closing the window during a build** asks first, as Cancel does; stopping kills make_game and everything it started.
 - **Copy from another build** is Windows only (Linux builds share one save folder).
-- **Time estimates**: step 2's "About 15–30 min, shaders included" (10–20 without) and step 3's step weights
-  (`BuildProgress` in `Core/MakeGameProtocol.cs`) come from two player builds of nightly-56 on a Ryzen 9 7900X (12 cores)
+- **Time estimates**: on a PC that has built before, step 2's "About N min" and step 3's times and step weights come from
+  that PC's own builds (`StageForecast` in `Core/BuildHistory.cs`): make_game's `build_times.json` in the build files
+  folder, and the shaders' time kept in the launcher's list of builds. What the build keeps is taken off: compiled files
+  (an update's compile counts as the middle of the last three updates'), and for the same version again the translation
+  and, in the same folder, the read. How many files a new version changes is known only once the game is translated;
+  make_game then says it (`@@plan`, `@@eta`) and the time left follows that. **A first build** has only `BuildForecast`
+  (`Core/MakeGameRun.cs`), scaled by the CPU threads, from two player builds of nightly-56 on a Ryzen 9 7900X (12 cores)
   and an RTX 3090: 13 min 30 s and 14 min 7 s, the shaders 5-5.5 min of it (timeLink's `docs/development.md`, "Build
-  times"). The top of each range is an estimate for slower PCs, not a measurement. Step 3's time left is make_game's
+  times"). Step 3's time left is make_game's
   `@@eta` in the compile, else the pace so far. **Measure again** and update these after a change to the lift, the compile
   flags, the shader preparation or the toolchain, and before each release, the way that section describes.
 - **Disk space**: step 2 wants 45 GB free where the game goes (the 2.x Builders' figure), and stops Build below it.

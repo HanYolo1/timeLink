@@ -94,8 +94,8 @@ public sealed class BuildStage
     }
 }
 
-/// One overall 0..1 for the whole build, each stage's share of it its forecast time on this PC (BuildForecast at the build's
-/// threads: with fewer threads the compile and the shaders take more of the bar, as they take more of the time): the tools'
+/// One overall 0..1 for the whole build, each stage's share of it its forecast time in this build (StageForecast: a
+/// compile that keeps most files takes less of the bar, as it takes less of the time): the tools'
 /// download first when the version's tools are not installed, then make_game.py's stages. Only the stages this build has count,
 /// scaled to fill the bar; the bar never goes back (make_game may run a stage again), and it is 1 once make_game says @@done.
 public sealed class BuildProgress
@@ -120,15 +120,17 @@ public sealed class BuildProgress
     BuildStage? current;
 
     /// download: the tools are downloaded first; shaders: this build prepares the shaders; update: make_game --update (its
-    /// read step reads the files the folder keeps); threads: the CPU threads the build may use (the stages' shares of the bar)
-    public BuildProgress(bool download, bool shaders, bool update = false, int threads = BuildForecast.ReferenceThreads)
+    /// read step reads the files the folder keeps); threads: the CPU threads the build may use (the stages' shares of the bar);
+    /// forecast: this build's (null: the reference PC's at those threads)
+    public BuildProgress(bool download, bool shaders, bool update = false, int threads = BuildForecast.ReferenceThreads, StageForecast? forecast = null)
     {
+        forecast ??= new StageForecast(threads);
         var included = Titles.Where(t => (download || t.Id != "download") && (shaders || t.Id != MakeGameProtocol.ShadersStage)).ToList();
-        var sum = included.Sum(t => BuildForecast.Seconds(t.Id, threads));
+        var sum = included.Sum(t => forecast.Seconds(t.Id));
         var from = 0.0;
         foreach (var (id, title) in included)
         {
-            var size = BuildForecast.Seconds(id, threads) / sum;
+            var size = forecast.Seconds(id) / sum;
             // (an update's read copies the files the folder kept: no measure of reading a dump on this PC)
             stages.Add(new BuildStage(id, update && id == "read" ? "Read the game files kept in the folder" : title, from, size)
                 { Kept = update && id == "read" });

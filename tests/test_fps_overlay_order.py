@@ -60,16 +60,20 @@ bool prebake_needed(uint32_t, uint32_t) { return resized; }
 void draw_startup(ui::Ctx&) { calls += "s"; }
 void draw_menu(ui::Ctx&) { calls += "m"; }
 void draw_fps(ui::Ctx&, bool under_banner) { calls += under_banner ? "F" : "f"; }
+bool tune_mode = false, shot_note_now = false;   // (the player's screenshots: their note for a few seconds, over everything)
+bool screenshot_note_shown() { return shot_note_now; }
+void draw_screenshot_note(ui::Ctx&, bool under_banner) { calls += under_banner ? "N" : "n"; }
 ''' + fn + r'''
 int main() {
-    for (bool startup : {false, true}) for (bool fps : {false, true}) for (bool menu : {false, true}) for (bool can : {true, false}) {
+    for (bool startup : {false, true}) for (bool fps : {false, true}) for (bool menu : {false, true}) for (bool can : {true, false}) for (bool note : {false, true}) {
         opts.show_fps = fps;
         open_now = menu;
         startup_on = startup;
         can_draw = can;
+        shot_note_now = note;
         calls.clear();
         menu_record(1, 2, 640, 360);
-        if (!startup && !fps && !menu) {   // (nothing shows: no ImGui frame at all, only the reaping; after a resize, one bake)
+        if (!startup && !fps && !menu && !note) {   // (nothing shows: no ImGui frame at all, only the reaping; after a resize, one bake)
             CHECK(calls == "i");
             calls.clear(), resized = true;
             menu_record(1, 2, 640, 360);
@@ -82,6 +86,7 @@ int main() {
         if (startup) want += "s";
         if (menu) want += "m";
         if (fps && !startup) want += menu ? "F" : "f";
+        if (note) want += menu ? "N" : "n";
         want += "dr";   // (the recorder boundary right before the recording)
         CHECK(calls == want);
     }

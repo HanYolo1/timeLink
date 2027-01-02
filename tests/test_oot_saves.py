@@ -343,6 +343,34 @@ class Copy(Case):
         self.assertEqual(code, 0, err)
         self.assertEqual(tree(target), tree(self.hs))
 
+    def test_to_a_folder_with_no_save(self):
+        plain = self.tmp / "ootSaveBackup"
+        plain.mkdir()
+        (plain / "notes.txt").write_bytes(b"mine")
+        target = plain / oot.NEW_EXPORT
+        code, out, err = self.run_main("export", "--to", str(plain))
+        self.assertEqual(code, 0, err)
+        self.assertEqual(tree(target), tree(self.hs))
+        self.assertEqual(self.backup_dirs(), [])
+        # (the next export finds that save and replaces it, after a backup; an import finds it too)
+        code, out, err = self.run_main("export", "--to", str(plain))
+        self.assertEqual(code, 0, err)
+        self.assertEqual(sorted(p.name for p in plain.iterdir()), ["notes.txt", oot.NEW_EXPORT])
+        self.assertEqual(len(self.backup_dirs()), 1)
+        self.assertEqual(oot.find_saves(plain), {oot.NEW_EXPORT: str(target)})
+        self.assertEqual((plain / "notes.txt").read_bytes(), b"mine")
+
+    def test_no_new_save_in_an_emulator_or_a_save(self):
+        portable = self.tmp / "Portable"
+        (portable / "user" / "nand").mkdir(parents=True)
+        nx = self.tmp / "Ocarina"
+        (nx / "profile" / "save").mkdir(parents=True)
+        for folder in (portable, portable / "user", portable / "user" / "nand", nx, self.hs / "slot_00", self.tmp / "missing"):
+            before = tree(self.tmp)
+            code, out, err = self.run_main("export", "--to", str(folder))
+            self.assertEqual(code, 1, folder)
+            self.assertEqual(tree(self.tmp), before)
+
     def test_from_and_to_belong_to_their_command(self):
         with contextlib.redirect_stderr(io.StringIO()):
             with self.assertRaises(SystemExit):

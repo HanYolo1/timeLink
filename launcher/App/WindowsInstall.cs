@@ -55,15 +55,16 @@ public static class WindowsInstall
     }
 
     /// The running program deleted once this process has ended (Windows does not let a running program delete itself): a hidden
-    /// PowerShell waits for this process, deletes the file, then its folder if that is empty
-    public static void DeleteAfterExit(string program)
+    /// PowerShell waits for this process, deletes the file, then its folder if that is empty (folderToo: not a folder of the
+    /// player's own, as Downloads, that a portable launcher was in)
+    public static void DeleteAfterExit(string program, bool folderToo = true)
     {
         if (!OperatingSystem.IsWindows()) return;
         var folder = Path.GetDirectoryName(program)!;
         var script = $"Wait-Process -Id {Environment.ProcessId} -ErrorAction SilentlyContinue; " +
                      $"for ($i = 0; $i -lt 20 -and (Test-Path -LiteralPath {WindowsShortcuts.Quote(program)}); $i++) " +
-                     $"{{ Remove-Item -LiteralPath {WindowsShortcuts.Quote(program)} -Force -ErrorAction SilentlyContinue; Start-Sleep -Milliseconds 250 }}; " +
-                     $"if (-not (Get-ChildItem -LiteralPath {WindowsShortcuts.Quote(folder)} -Force)) {{ Remove-Item -LiteralPath {WindowsShortcuts.Quote(folder)} }}";
+                     $"{{ Remove-Item -LiteralPath {WindowsShortcuts.Quote(program)} -Force -ErrorAction SilentlyContinue; Start-Sleep -Milliseconds 250 }}" +
+                     (!folderToo ? "" : $"; if (-not (Get-ChildItem -LiteralPath {WindowsShortcuts.Quote(folder)} -Force)) {{ Remove-Item -LiteralPath {WindowsShortcuts.Quote(folder)} }}");
         var si = new ProcessStartInfo("powershell.exe") { UseShellExecute = false, CreateNoWindow = true };
         foreach (var a in new[] { "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-Command", script })
             si.ArgumentList.Add(a);

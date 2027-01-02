@@ -98,6 +98,7 @@ struct SaveNote { SaveNote *next; char path[HOS_FS_PATH]; char kind; int failed,
 struct Save {
     Save *next; char committed[HOS_FS_PATH], work[HOS_FS_PATH], journal[HOS_FS_PATH];
     SaveNote *notes, *deleted; int lost, handles, writers, cleanup, owned, direct;
+    unsigned refused; int64_t refused_ns;   /* (Commits refused since the last good one, and when that was last logged) */
     intptr_t owner;   /* (kept open until process exit, including after Unmount or a failed work copy) */
 };
 /* (save_lock comes before mount_lock or handle_lock; neither is held while taking save_lock.
@@ -821,9 +822,18 @@ static int save_journal(SavePlan *p) {
     if (!CloseHandle(h)) ok = 0;
     return ok && MoveFileExA(tmp, p->save->journal, MOVEFILE_WRITE_THROUGH);
 }
+/* (timelink) A refused Commit is always in the log: the player's save is not in the save folder. The game asks again at once
+   and without end, so after the first it is one line every 10 s */
+static void save_say_refused(Save *s, const char *why) {
+    const int64_t now = hos_now_ns();
+    if (s->refused++ && now - s->refused_ns < 10000000000LL) return;
+    s->refused_ns = now;
+    hos_log("fs: save: NOT saved (%s), %u tries; the earlier save is kept, the new one waits in %s", why, s->refused, s->work);
+}
 static int save_commit_refused(Save *s, int64_t start, const char *why) {
     if (fs_trace()) hos_log("fs: Commit: 0 files, 0 ops, %d open writers, result %#x in %.3f ms: %s",
                            s->writers, 0x2EE202, (hos_now_ns() - start) / 1e6, why);
+    save_say_refused(s, why);
     return 0;
 }
 static int save_publish(Save *s) {
@@ -869,6 +879,11 @@ static int save_publish(Save *s) {
     if (fs_trace()) hos_log("fs: Commit: %u files, %u ops, %d failed paths, %d open writers, result %#x in %.3f ms",
                            p.files, p.count, failed, s->writers, ok ? 0 : 0x2EE202, ms);
     if (ok && p.count) hos_log("fs: save: published %u files in %.3f ms", p.files, ms);
+    if (!ok) save_say_refused(s, "its files could not be put in place: a full disk, or a file another program holds");
+    else if (s->refused) {
+        hos_log("fs: save: saved after %u refused tries", s->refused);
+        s->refused = 0;
+    }
     if (ok && !failed) save_clear(s);
     save_plan_free(&p);
     return ok;
@@ -943,6 +958,69 @@ static int save_own(Save *s) {
     return 1;
 }
 
+/* (timelink) The work folder of the run before holds a save that never reached the save folder: a file the committed save
+   has not, or a different one written since. An older difference is no save of the game's: the launcher or an earlier
+   version of timeLink changed the save folder after it. What cannot be told is taken for one, so that it is kept */
+static int save_time(const char *path, int64_t *t) {
+#ifdef _WIN32
+    WIN32_FIND_DATAA fd;
+    HANDLE f = FindFirstFileA(path, &fd);
+    if (f == INVALID_HANDLE_VALUE) return 0;
+    *t = (int64_t)(((uint64_t)fd.ftLastWriteTime.dwHighDateTime << 32) | fd.ftLastWriteTime.dwLowDateTime);
+    return FindClose(f) != 0;
+#else
+    extern int hos_posix_save_time(const char *name, int64_t *ns);
+    return hos_posix_save_time(path, t);
+#endif
+}
+typedef struct { const char *work, *committed; int *found; } SaveLeft;
+static int save_left(const char *work, const char *committed, int *found);
+static int save_left_child(void *arg, const char *name, DWORD at) {
+    SaveLeft *d = arg;
+    char w[HOS_FS_PATH], c[HOS_FS_PATH];
+    if (*d->found) return 1;
+    if (!save_join(w, d->work, name) || !save_join(c, d->committed, name)) return 0;
+    if (at & FILE_ATTRIBUTE_REPARSE_POINT) return 1;   /* (never made by the game) */
+    if (at & FILE_ATTRIBUTE_DIRECTORY) return save_left(w, c, d->found);
+    DWORD ca;
+    if (!save_attr(c, &ca)) return 0;
+    if (ca == INVALID_FILE_ATTRIBUTES) { *d->found = 1; return 1; }
+    int64_t wt, ct;
+    if (save_same(w, c) != 1 && (!save_time(w, &wt) || !save_time(c, &ct) || wt >= ct)) *d->found = 1;
+    return 1;
+}
+static int save_left(const char *work, const char *committed, int *found) {
+    SaveLeft d = {work, committed, found};
+    return save_walk(work, save_left_child, &d);
+}
+/* (such a work folder is moved to <uid>.unsaved-1, the newest of up to 5, instead of removed; 0: it could not be moved) */
+#define SAVE_UNSAVED 5
+static int save_keep_unsaved(Save *s) {
+    DWORD at;
+    if (!save_attr(s->work, &at)) return 0;
+    if (at == INVALID_FILE_ATTRIBUTES || !(at & FILE_ATTRIBUTE_DIRECTORY) || (at & FILE_ATTRIBUTE_REPARSE_POINT)) return 1;
+    int found = 0;
+    if (save_left(s->work, s->committed, &found) && !found) return 1;
+    char from[HOS_FS_PATH], to[HOS_FS_PATH];
+    int empty = 1;
+    for (; empty <= SAVE_UNSAVED; empty++) {
+        if (snprintf(to, sizeof to, "%s.unsaved-%d", s->work, empty) >= (int)sizeof to || !save_attr(to, &at)) return 0;
+        if (at == INVALID_FILE_ATTRIBUTES) break;
+    }
+    if (empty > SAVE_UNSAVED) {
+        empty = SAVE_UNSAVED;
+        if (!save_remove(to)) return 0;
+    }
+    for (int i = empty; i >= 1; i--) {
+        if (i > 1) snprintf(from, sizeof from, "%s.unsaved-%d", s->work, i - 1);
+        else snprintf(from, sizeof from, "%s", s->work);
+        snprintf(to, sizeof to, "%s.unsaved-%d", s->work, i);
+        if (!MoveFileExA(from, to, 0)) return 0;
+    }
+    hos_log("fs: save: the last run ended with a save that was not finished: kept in %s", to);
+    return 1;
+}
+
 static int save_mount(const char *name, const char *uid) {
     char committed[HOS_FS_PATH], work[HOS_FS_PATH], parent[HOS_FS_PATH];
     if (snprintf(committed, sizeof committed, "%s\\save\\%s", hos_user_dir, uid) >= (int)sizeof committed ||
@@ -1008,7 +1086,7 @@ static int save_mount(const char *name, const char *uid) {
             ok = snprintf(tmp, sizeof tmp, "%s.tmp", s->journal) < (int)sizeof tmp && save_remove(tmp);
         }
         if (ok) {
-            ok = save_remove(work);
+            ok = save_keep_unsaved(s) && save_remove(work);
             if (!ok) {
                 hos_log("fs: save: could not remove old work copy; refusing mount");
                 pending = 1;
@@ -1313,21 +1391,50 @@ static uint64_t read_at(Ctx *c, uint64_t id, int64_t off, uint64_t buf, uint64_t
     return done;
 }
 
+/* (timeLink: how long the game's file calls took since the last look, waits for another thread's call in them: the longest
+   ones beside the log's late frames say whether files held the game up. nn_vi.c asks every 5 s) */
+static volatile LONG64 ft_reads, ft_bytes, ft_read_ns, ft_read_max, ft_closes, ft_close_ns, ft_close_max;
+static void ft_add(volatile LONG64 *n, volatile LONG64 *sum, volatile LONG64 *most, int64_t ns) {
+    InterlockedIncrement64(n);
+    InterlockedExchangeAdd64(sum, ns);
+    for (LONG64 m = *most; ns > m;) {
+        const LONG64 was = InterlockedCompareExchange64(most, ns, m);
+        if (was == m) break;
+        m = was;
+    }
+}
+void hos_fs_times_log(void) {
+    const LONG64 reads = InterlockedExchange64(&ft_reads, 0), bytes = InterlockedExchange64(&ft_bytes, 0);
+    const LONG64 read_ns = InterlockedExchange64(&ft_read_ns, 0), read_max = InterlockedExchange64(&ft_read_max, 0);
+    const LONG64 closes = InterlockedExchange64(&ft_closes, 0), close_ns = InterlockedExchange64(&ft_close_ns, 0);
+    const LONG64 close_max = InterlockedExchange64(&ft_close_max, 0);
+    if (read_max < 8000000 && close_max < 8000000) return;   /* (nothing took half a 60 fps frame) */
+    hos_log("fs: %lld reads, %.1f MB, %.1f ms in all, the longest %.1f ms; %lld closes, %.1f ms in all, the longest %.1f ms",
+            (long long)reads, bytes / 1048576.0, read_ns / 1e6, read_max / 1e6, (long long)closes, close_ns / 1e6, close_max / 1e6);
+}
+static uint64_t read_timed(Ctx *c, uint64_t id, int64_t off, uint64_t buf, uint64_t size, int *oom) {
+    const int64_t t0 = hos_now_ns();
+    const uint64_t n = read_at(c, id, off, buf, size, oom);
+    InterlockedExchangeAdd64(&ft_bytes, (LONG64)n);
+    ft_add(&ft_reads, &ft_read_ns, &ft_read_max, hos_now_ns() - t0);
+    return n;
+}
+
 /* ReadFile(FileHandle, long offset, void* buf, unsigned long size) -> Result (must read it all) */
 HLE(_ZN2nn2fs8ReadFileENS0_10FileHandleElPvm) {
     int oom = 0;
-    uint64_t n = read_at(c, ARG(0), (int64_t)ARG(1), ARG(2), ARG(3), &oom);
+    uint64_t n = read_timed(c, ARG(0), (int64_t)ARG(1), ARG(2), ARG(3), &oom);
     RET(oom ? R_OUT_OF_MEMORY : n == ARG(3) ? 0 : 0x2EE202);   /* fs::ResultOutOfRange */
 }
 /* ReadFile(unsigned long* read, FileHandle, long offset, void* buf, unsigned long size[, ReadOption const&]) */
 HLE(_ZN2nn2fs8ReadFileEPmNS0_10FileHandleElPvm) {
     int oom = 0;
-    G64(ARG(0)) = read_at(c, ARG(1), (int64_t)ARG(2), ARG(3), ARG(4), &oom);
+    G64(ARG(0)) = read_timed(c, ARG(1), (int64_t)ARG(2), ARG(3), ARG(4), &oom);
     RET(oom ? R_OUT_OF_MEMORY : 0);
 }
 HLE(_ZN2nn2fs8ReadFileEPmNS0_10FileHandleElPvmRKNS0_10ReadOptionE) {
     int oom = 0;
-    G64(ARG(0)) = read_at(c, ARG(1), (int64_t)ARG(2), ARG(3), ARG(4), &oom);
+    G64(ARG(0)) = read_timed(c, ARG(1), (int64_t)ARG(2), ARG(3), ARG(4), &oom);
     RET(oom ? R_OUT_OF_MEMORY : 0);
 }
 /* GetFileSize(long*, FileHandle) */
@@ -1402,7 +1509,11 @@ static void fs_close_file(Ctx *c, Handle *fh) {
     if (fh->writable && fs_trace()) hos_log("fs: close %s, written %d, result %d", fh->path, fh->written, closed);
     free(fh);   /* (take_handle took it out of the table) */
 }
-HLE(_ZN2nn2fs9CloseFileENS0_10FileHandleE) { save_handle_call(c, fs_close_file, 1); }
+HLE(_ZN2nn2fs9CloseFileENS0_10FileHandleE) {
+    const int64_t t0 = hos_now_ns();
+    save_handle_call(c, fs_close_file, 1);
+    ft_add(&ft_closes, &ft_close_ns, &ft_close_max, hos_now_ns() - t0);
+}
 
 /* (renaming or removing an open writer would detach its failed-write record on the POSIX host) */
 static int save_busy(Save *s, const char *rel) {

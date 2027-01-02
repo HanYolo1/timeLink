@@ -32,6 +32,7 @@ static_assert(mkwvk::kQueueGraphics == VK_QUEUE_GRAPHICS_BIT && mkwvk::kQueueCom
 #include "vk_antilag.h"
 #include "vk_progress.h"
 #include "vk_programs.h"
+#include "vk_screenshot.h"   // (screenshot_close)
 #include "mesh_mode.h"
 #ifndef TIMELINK_ENV_H   // (env_on: the switches' one rule)
 #include "timeLink_env.h"
@@ -407,7 +408,11 @@ bool create_device() {
     // 4x, 175 Hz) the game went from ~52 to ~58 fps standing and ~46.5 to ~53 running, its frames over 22 ms from ~13% to ~1%
     // standing and over 40 ms from ~4% to ~0.2% running, the made frames as evenly shown standing. The swapchain's images are
     // shared by both families (vk_main.cpp create_swapchain), and a family that cannot present to the window leaves it off.
+    // (timelink) A second try with it on, an RTX 5070 Ti on NVIDIA's 621.47 (2026-12-27): the GPU hung, or the device was lost,
+    // within seconds of DLSS Frame Gen's first made frames, twice in two runs. So it stays a switch for tests, and what is on by
+    // default there is a second queue of the replay's own family (present_shared below), only while the submits do wait
     uint32_t compute_family = UINT32_MAX;
+    bool nvidia_windows = false;
     {
         bool want = false;
 #ifdef _WIN32
@@ -422,7 +427,7 @@ bool create_device() {
         // 621.24 at ~48 fps GPU-bound, the shown frames' animation error went from 2.98 to 1.65 ms and the latency from 11.8
         // to 8.7 ms)
         want = false;
-        (void)dp;
+        nvidia_windows = dp.driverID == VK_DRIVER_ID_NVIDIA_PROPRIETARY;
 #endif
         if (const char* e = getenv("RX_VK_PRESENT_QUEUE")) want = atoi(e) != 0;
         for (uint32_t i = 0; want && i < n && compute_family == UINT32_MAX; i++)
@@ -441,6 +446,11 @@ bool create_device() {
         if (!presenter_queue_pick(qf.data(), n, dev.queue_family, compute_family, presenter_family, presenter_index))
             presenter_family = UINT32_MAX;
     }
+    // (timelink) Frame generation's presents, once the replay's submits are seen to wait for them (present_lock.h): the second queue
+    // of the replay's family. The same family: the swapchain's images need no sharing. NVIDIA on Windows, where the wait was seen;
+    // not with either switch above, which take that queue or the presents. RX_VK_PRESENT_QUEUE=0: none, as before
+    const bool present_shared = nvidia_windows && !getenv("RX_VK_PRESENT_QUEUE") && !presenter_wanted &&
+                                families[dev.queue_family].queueCount >= 2;
     static const float priorities[2] = {1.0f, 1.0f};
     std::vector<VkDeviceQueueCreateInfo> qs;
     auto queues = [&](uint32_t family, uint32_t count) {
@@ -450,7 +460,7 @@ bool create_device() {
         x.queueFamilyIndex = family, x.queueCount = count, x.pQueuePriorities = priorities;
         qs.push_back(x);
     };
-    queues(dev.queue_family, 1);
+    queues(dev.queue_family, present_shared ? 2 : 1);
     if (compute_family != UINT32_MAX) queues(compute_family, 1);
     if (presenter_family != UINT32_MAX) queues(presenter_family, presenter_index + 1);
     (void)q;
@@ -677,6 +687,8 @@ bool create_device() {
     dev.present_queue = VK_NULL_HANDLE;
     dev.present_family = dev.queue_family;
     if (compute_family != UINT32_MAX) vkGetDeviceQueue(dev.device, compute_family, 0, &dev.present_queue), dev.present_family = compute_family;
+    dev.present_queue_learned = present_shared;
+    if (present_shared) vkGetDeviceQueue(dev.device, dev.queue_family, 1, &dev.present_queue);
     dev.presenter_queue = VK_NULL_HANDLE;
     if (presenter_family != UINT32_MAX) {
         vkGetDeviceQueue(dev.device, presenter_family, presenter_index, &dev.presenter_queue), dev.presenter_family = presenter_family;
@@ -1452,6 +1464,7 @@ static void choose_present_queue() {
         return;
     }
     dev.present_queue_supported = true;
+    if (dev.present_queue_learned) return;   // (said when they move: vk_replay.cpp present_out)
     logf("vk: presents on a queue of their own, of compute family %u (RX_VK_PRESENT_QUEUE=0: off)", dev.present_family);
 }
 
@@ -1616,6 +1629,7 @@ void mkwvk_close_asked(void) {
         if (WaitForSingleObject(prep_ended, 10000) != WAIT_OBJECT_0) logf("vk: the preparation did not stop within 10 s: closing anyway");
     }
     dlss_fg_close();   // (NVIDIA DLSS Frame Generation through NGX: its feature let go before the process exits, vk_dlss.cpp)
+    screenshot_close();   // (the player's screenshots still being saved, finished first. Last: they go on during the rest)
 }
 
 extern "C"

@@ -17,6 +17,9 @@ static class Program
     /// What the start put right of an update cut short (SelfUpdate.Recover), for the home to say; null: nothing
     public static string? Recovered { get; private set; }
 
+    /// Where this portable launcher's data was at its last start, when it has moved since (HomeMove.Follow), for the home to say
+    public static string? MovedFrom { get; private set; }
+
     static InstanceLock? hold;
 
     [STAThread]
@@ -48,6 +51,12 @@ static class Program
         Args = args;
         Layout = LauncherLayout.Current(platform);
         Home = LauncherHome.Resolve(platform, null, Layout);
+        if (Home.Portable)
+        {
+            // (before anything reads the list of builds: the builds in it are where this launcher is now)
+            try { MovedFrom = HomeMove.Follow(Home); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        }
         Start = StartRequest.Parse(args);
         // (a shortcut opens the launcher when the player chose so, Settings; else it starts the game with no window, as it did)
         if (Start.Kind == StartKind.Play) Start = Start.ForShortcuts(LauncherSettings.Load(Home.Settings).ShortcutsOpenLauncher == true);

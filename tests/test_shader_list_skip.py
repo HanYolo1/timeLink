@@ -6,7 +6,9 @@ the list file itself) and skips the census when all are the same. Synthetic file
 
 python -I -B tests/test_shader_list_skip.py
 """
+import contextlib
 import importlib.util
+import io
 import os
 import tempfile
 import unittest
@@ -55,6 +57,28 @@ class ShaderListSkipTests(unittest.TestCase):
             os.remove(out)
             self.assertFalse(make_game.shader_list_current(work, romfs, out))
             self.assertFalse(make_game.shader_list_current(work, romfs, out + ".elsewhere"))
+
+    def test_an_incomplete_list_is_said_and_made_again(self):
+        """The census wrote a list without a file it could not read: it was noted as current, and every later build kept it"""
+        for code, current, said in ((0, True, None), (make_game.CENSUS_INCOMPLETE, False, "warning: the shader list is incomplete"),
+                                    (1, False, "the shader list was not made")):
+            with self.subTest(code=code), tempfile.TemporaryDirectory() as d:
+                romfs, work, out = self.folder(d)
+                text = io.StringIO()
+                with contextlib.redirect_stdout(text):
+                    make_game.shader_list_made(code, work, romfs, out)
+                self.assertEqual(make_game.shader_list_current(work, romfs, out), current)
+                if said:
+                    self.assertIn(said, text.getvalue())
+                else:
+                    self.assertEqual(text.getvalue(), "")
+
+    def test_the_build_takes_the_census_status(self):
+        main = (ROOT / "nx2" / "make_game.py").read_text(encoding="utf-8").split("def main(")[1]
+        self.assertIn("code = run(shader_census_cmd(", main)
+        self.assertIn("shader_list_made(code, work, romfs,", main)
+        census = (ROOT / "nx2" / "shader_census.py").read_text(encoding="utf-8")
+        self.assertIn("INCOMPLETE = %d " % make_game.CENSUS_INCOMPLETE, census)
 
     def test_the_census_reads_what_the_key_names(self):
         """CENSUS_READS follows shader_census.py: its archives() folders and the dictionary file"""

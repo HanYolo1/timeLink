@@ -18,6 +18,15 @@ Your choices are saved as you go, in `timeLink_options.ini` in the game folder. 
 applies the next time the game starts: when you close the menu it asks whether to restart. **Later** keeps the change
 for next time; **Restart now** starts the game again, and you lose any progress since your last save.
 
+## Take a screenshot
+
+Press <kbd>F12</kbd> while you play, or choose **Gameplay → Take a screenshot** in the menu. The picture goes to the folder
+`timeLink` in your Pictures, without the menu or the FPS counter. **Controls → Screenshot key** changes the key or turns it
+off: change it if you start timeLink from Steam, whose own screenshots use <kbd>F12</kbd> too.
+
+With **HDR** on, two files are saved: one that any program shows, and one whose name ends in `HDR` for programs that show HDR
+PNG files, such as Chrome and Edge on an HDR display.
+
 ## Good starting points
 
 A first start uses the **Auto (this PC)** quality preset. It picks settings from your graphics card and its video memory,

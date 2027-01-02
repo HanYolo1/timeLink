@@ -54,6 +54,7 @@ public sealed class BuildStepViewModel : ViewModelBase, IWizardPage
 
     readonly BuildProgress progress;
     readonly BuildClock clock;
+    readonly int threads;
     readonly Stopwatch watch = new();
     readonly BuildLog log = new();
     readonly CancellationTokenSource cancel = new();
@@ -70,9 +71,10 @@ public sealed class BuildStepViewModel : ViewModelBase, IWizardPage
     {
         Job = job;
         var s = job.Service.Settings;
-        var threads = SettingsStepViewModel.BuildThreads(s);
-        progress = new BuildProgress(download: true, shaders: s.PrepareShaders, threads: threads);
-        clock = new BuildClock(threads);
+        threads = SettingsStepViewModel.BuildThreads(s);
+        var forecast = job.Forecast();
+        progress = new BuildProgress(download: true, shaders: s.PrepareShaders, forecast: forecast);
+        clock = new BuildClock(forecast);
         progress.Download(1);
         Rows = progress.Stages.Select(st => new StageRowViewModel(st.Id, Names.GetValueOrDefault(st.Id, st.Title))).ToList();
         Notches = progress.Stages.Skip(1).Select(st => st.Start).ToList();
@@ -326,6 +328,9 @@ public sealed class BuildStepViewModel : ViewModelBase, IWizardPage
         }
         entry.Dlss = s.Dlss && s.DlssLicense;
         entry.Fsr = fsr;
+        entry.Threads = threads;
+        entry.ShadersSeconds = progress.Stages.Any(st => st.Id == MakeGameProtocol.ShadersStage && st.State == StageState.Done)
+            ? clock.Of(MakeGameProtocol.ShadersStage)?.TotalSeconds : null;
         entry.Bytes = null;
         string? problem = null;
         try { registry.Save(); }
