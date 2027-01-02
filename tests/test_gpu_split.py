@@ -32,6 +32,7 @@ def main():
     need('LoadLibraryExA("nvml.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32)' in state, "nvml.dll is not taken from System32 alone")
     need("jobs_push([] {" in state and "RX_VK_GPU_STATE" in state, "NVML is asked on the replay's thread, or cannot be turned off")
     need('LoadLibraryExA("pdh.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32)' in state, "pdh.dll is not taken from System32 alone")
+    need("if (items[i].szName && (" in state, "PDH counter item with null szName is not guarded")
     with tempfile.TemporaryDirectory() as tmp:
         for name in ("gpu_split_test", "gpu_programs_test"):
             exe = os.path.join(tmp, name)

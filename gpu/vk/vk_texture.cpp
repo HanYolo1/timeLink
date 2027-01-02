@@ -1082,11 +1082,13 @@ bool upload_astc_gpu(Texture& tex, uint64_t total, const Ranges* dirty) {
         if (nthreads > 1 && from != scratch.data()) pieces.push_back({s.data + k * tail, from, n});
         else std::memcpy(s.data + k * tail, from, n);
     }
-    if (later) {   // (pieces of a few layers, 1 MB or more each)
+    uint64_t queued_bytes = 0;
+    if (later && !pieces.empty()) {   // (pieces of a few layers, 1 MB or more each)
         for (size_t a = 0; a < pieces.size();) {
             std::vector<Piece> some;
             uint64_t bytes = 0;
             while (a < pieces.size() && bytes < (1u << 20)) bytes += pieces[a].n, some.push_back(pieces[a++]);
+            queued_bytes += bytes;
             copies_bg().add([some = std::move(some)] { for (const Piece& p : some) std::memcpy(p.to, p.from, p.n); }, bytes);
         }
     } else if (!pieces.empty()) {
@@ -1101,7 +1103,7 @@ bool upload_astc_gpu(Texture& tex, uint64_t total, const Ranges* dirty) {
         for (std::thread& t : pool) t.join();
     }
     const uint64_t staged = tail * layers.size();
-    if (later) staged_bg.push_back({s.allocation, s.offset, staged}), bg_bytes += (int64_t)staged;
+    if (queued_bytes) staged_bg.push_back({s.allocation, s.offset, staged}), bg_bytes += (int64_t)queued_bytes;
     else flush_mapped_range(s.allocation, s.offset, staged);   // (encoded blocks read by the GPU decoder, not necessarily coherent)
     st_bytes += (int64_t)staged;
     VkCommandBuffer cmd = upload_cmd();

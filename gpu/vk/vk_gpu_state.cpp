@@ -120,7 +120,7 @@ void ask_programs() {
     if (c.values(c.counter, kFormat, &bytes, &count, items.data()) != ERROR_SUCCESS) return;
     std::vector<gpu_programs::Counter> counters;
     for (DWORD i = 0; i < count; i++)
-        if (items[i].FmtValue.CStatus == PDH_CSTATUS_VALID_DATA || items[i].FmtValue.CStatus == PDH_CSTATUS_NEW_DATA)
+        if (items[i].szName && (items[i].FmtValue.CStatus == PDH_CSTATUS_VALID_DATA || items[i].FmtValue.CStatus == PDH_CSTATUS_NEW_DATA))
             counters.push_back({items[i].szName, items[i].FmtValue.doubleValue});
     std::map<uint32_t, std::string> names;   // (from a snapshot: a service's own process would not let its name be asked)
     const HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
