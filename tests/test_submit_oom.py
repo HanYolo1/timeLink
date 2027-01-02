@@ -289,7 +289,7 @@ LogSlot log_slots[3];
 
 static bool drain_saw_unlocked = false;
 static int drains = 0, creates = 0, retires = 0, idles = 0;
-static int fences_created = 0, fences_signaled = 0, fences_destroyed = 0, last_destroyed_fence = 0;
+static int fences_created = 0, fences_signaled = 0, fences_destroyed = 0;
 static int sems_created = 0, sems_destroyed = 0, last_destroyed_sem = 0;
 static int next_handle = 100;
 static bool create_swap_ok = true;
@@ -319,7 +319,7 @@ static VkResult vkCreateFence(VkDevice, const VkFenceCreateInfo* ci, const void*
     *out = ++next_handle;
     return VK_SUCCESS;
 }
-static void vkDestroyFence(VkDevice, VkFence f, const void*) { fences_destroyed++; last_destroyed_fence = f; }
+static void vkDestroyFence(VkDevice, VkFence, const void*) { fences_destroyed++; }
 static VkResult vkCreateSemaphore(VkDevice, const VkSemaphoreCreateInfo*, const void*, VkSemaphore* out) {
     if (!sem_ok) return VK_ERROR_OUT_OF_HOST_MEMORY;
     sems_created++;
@@ -337,7 +337,7 @@ static void expect(bool ok, const char* what) {
 static void reset_state() {
     drain_saw_unlocked = false;
     drains = creates = retires = idles = 0;
-    fences_created = fences_signaled = fences_destroyed = last_destroyed_fence = 0;
+    fences_created = fences_signaled = fences_destroyed = 0;
     sems_created = sems_destroyed = last_destroyed_sem = 0;
     dev.swap_resize.store(0);
     create_swap_ok = fence_ok = sem_ok = true;
@@ -354,8 +354,8 @@ int main() {
         expect(drains == 1 && drain_saw_unlocked, "drains presenter thread with dev.present_mu unlocked");
         expect(creates == 1 && retires == 1 && !old_passed && idles == 1, "lets the old swapchain go, then makes one, and waits idle");
         expect(!log_slots[1].used, "clears framelog used flag");
-        expect(fences_created == 1 && fences_signaled == 1 && fences_destroyed == 1 && last_destroyed_fence == 10 && f.done != 10,
-               "replaces f.done with a new signalled fence");
+        expect(fences_created == 1 && fences_signaled == 1 && f.done != 10, "replaces f.done with a new signalled fence");
+        expect(fences_destroyed == 0, "keeps the old fence: a set presented ahead may still wait for it");
         expect(sems_created == 1 && sems_destroyed == 1 && last_destroyed_sem == 20 && f.acquired != 20,
                "replaces f.acquired with a fresh semaphore");
         expect(dev.swap_resize.load() == 0, "does not queue swap_resize when create_swapchain succeeded");

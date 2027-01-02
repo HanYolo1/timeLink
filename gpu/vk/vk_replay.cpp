@@ -4780,7 +4780,8 @@ void present_submit_failed(Frame& f, int log_slot, VkResult res, std::unique_loc
     VkFenceCreateInfo fi{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
     fi.flags = VK_FENCE_CREATE_SIGNALED_BIT;
     if (vkCreateFence(dev.device, &fi, nullptr, &new_done) == VK_SUCCESS) {
-        vkDestroyFence(dev.device, f.done, nullptr);
+        // (the old fence is left, not destroyed: a set presented ahead may still wait for it, PendingPresent::done, where a later
+        // copy of the set took the same frame slot. A few bytes, and only for a refused submit)
         f.done = new_done;
     } else {
         replay_fatal("present submit failed and recreating frame fence failed");
